@@ -72,7 +72,9 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 .vb .pick{border-radius:10px 0 0 10px}
 .vb .rm{border-radius:0 10px 10px 0;border-left:0;min-width:38px;padding:0 10px;color:var(--mut)}
 .vb .rm:hover{color:var(--att)}
-.vcount{margin-top:12px;font-size:15px;color:var(--mut)}
+.vcount{margin-top:12px;font-size:15px;color:var(--mut);display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+.vcount[hidden]{display:none}
+.vcount button{min-height:36px;font-size:14px;padding:0 12px}
 .vcount b{color:var(--ink);font-size:18px}
 .keys{color:var(--mut);font-size:14px;margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px}
 </style>
@@ -100,7 +102,7 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
     <label class="chk" style="font-size:15px" title="Durante la riproduzione il video si ferma un attimo sul tocco alzata e sul tocco attacco"><input type="checkbox" id="holdOn" checked> Pausa sui tocchi</label>
     <select id="holdMs" aria-label="Durata della pausa sui tocchi"><option value="500">0,5 s</option><option value="1000" selected>1 s</option><option value="2000">2 s</option></select>
   </div>
-  <div class="vcount" id="vcount" hidden></div>
+  <div class="vcount" id="vcount" hidden><span id="vcTxt"></span><button id="bClearList" title="Togli tutte le clip dall'elenco (i file sul computer non vengono toccati)">Svuota elenco</button></div>
   <div class="vids" id="vids"></div>
   <div class="keys">
     <span><kbd>A</kbd> tocco alzata</span><span><kbd>S</kbd> tocco attacco</span><span><kbd>Invio</kbd> salva</span>
@@ -427,7 +429,7 @@ function renderVids(){
   $('vids').innerHTML=vids.map((x,i)=>`<span class="vb"><button class="pick ${i===cur?'cur':''} ${x.saved?'saved':''}" data-i="${i}" title="${esc(x.name)}">${esc(vidLabel(x))}</button><button class="rm" data-rm="${i}" title="Togli dall'elenco" aria-label="Togli ${esc(x.name)} dall'elenco">✕</button></span>`).join('');
   const n=vids.length,an=vids.filter(x=>x.an.st==='ok'||x.an.st==='err').length,sv=vids.filter(x=>x.saved).length;
   $('vcount').hidden=!n;
-  $('vcount').innerHTML=`<b>${n}</b> clip in elenco · ${an} analizzate · ${sv} salvate${n-sv>0&&sv?` · ${n-sv} da fare`:''}`;
+  $('vcTxt').innerHTML=`<b>${n}</b> clip in elenco · ${an} analizzate · ${sv} salvate${n-sv>0&&sv?` · ${n-sv} da fare`:''}`;
 }
 function askWindow(){
   const held=vids.filter(x=>x.an.st==='hold').length;if(!held)return;
@@ -449,6 +451,17 @@ function startHeld(){
 function skipHeld(){
   for(const x of vids)if(x.an.st==='hold')x.an={st:'off',pct:0};
   try{$('anDlg').close()}catch(e){$('anDlg').removeAttribute('open')}
+  renderVids();ui();
+}
+let clConfirm=false;
+function clearList(){
+  if(!vids.length)return;
+  if(!clConfirm){clConfirm=true;$('bClearList').textContent='Sicuro? Clicca ancora';setTimeout(()=>{clConfirm=false;$('bClearList').textContent='Svuota elenco'},2500);return}
+  clConfirm=false;$('bClearList').textContent='Svuota elenco';
+  for(const x of vids){x.removed=true;if(x.an.st!=='run')URL.revokeObjectURL(x.url)}
+  vids=[];cur=-1;mSet=mAtt=null;cancelHold();
+  try{$('anDlg').close()}catch(e){}
+  v.pause();v.removeAttribute('src');v.load();$('drop').hidden=false;$('hud').hidden=true;
   renderVids();ui();
 }
 function removeClip(i){
@@ -846,7 +859,7 @@ $('bTrack').onclick=()=>{showTrack=!showTrack;storeS();ui()};
 $('bReAn').onclick=()=>{const x=item();if(!x||x.an.st==='run')return;x.an={st:'wait',pct:0};mSet=mAtt=null;renderVids();ui();pump()};
 $('autoOn').onchange=()=>{storeS();if($('autoOn').checked){for(const x of vids)if(x.an.st==='off')x.an={st:'hold',pct:0};renderVids();askWindow()}};
 $('dlgF').addEventListener('submit',e=>{e.preventDefault();startHeld()});
-$('dSkip').onclick=skipHeld;
+$('dSkip').onclick=skipHeld;$('bClearList').onclick=clearList;
 $('anDlg').addEventListener('cancel',e=>{e.preventDefault();skipHeld()});
 $('dUse').onclick=()=>{$('dLo').value=$('dUse').dataset.lo;$('dHi').value=$('dUse').dataset.hi;$('dGo').focus()};
 $('goNext').onchange=storeS;$('expInfo').onchange=storeS;$('bExp').onclick=exportCurrent;$('bExpAll').onclick=exportSaved;const onWin=()=>{storeS();rerankAll();renderLearn()};$('winLo').onchange=onWin;$('winHi').onchange=onWin;
