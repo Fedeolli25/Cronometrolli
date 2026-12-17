@@ -68,6 +68,12 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
 .vids button{font-weight:500;font-size:14px;min-height:36px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vids button.cur{border-color:var(--acc);box-shadow:inset 0 -3px 0 var(--acc)}
 .vids button.saved{opacity:.6}
+.vb{display:inline-flex}
+.vb .pick{border-radius:10px 0 0 10px}
+.vb .rm{border-radius:0 10px 10px 0;border-left:0;min-width:38px;padding:0 10px;color:var(--mut)}
+.vb .rm:hover{color:var(--att)}
+.vcount{margin-top:12px;font-size:15px;color:var(--mut)}
+.vcount b{color:var(--ink);font-size:18px}
 .keys{color:var(--mut);font-size:14px;margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px}
 </style>
 <main>
@@ -92,12 +98,13 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
     <button id="bLoop" title="Ripeti il tratto tra i due tocchi">⟲ Loop</button>
     <button id="bTrack" title="Mostra la traiettoria del pallone (T)">◌ Traccia</button>
   </div>
+  <div class="vcount" id="vcount" hidden></div>
   <div class="vids" id="vids"></div>
   <div class="keys">
     <span><kbd>A</kbd> tocco alzata</span><span><kbd>S</kbd> tocco attacco</span><span><kbd>Invio</kbd> salva</span>
     <span><kbd>←</kbd><kbd>→</kbd> 1 fotogramma</span><span><kbd>Shift</kbd>+frecce 10</span><span><kbd>Spazio</kbd> play/pausa</span>
     <span><kbd>Q</kbd>/<kbd>W</kbd> vai al tocco alzata/attacco</span><span><kbd>G</kbd> altro arco</span><span><kbd>T</kbd> traccia</span>
-    <span><kbd>1</kbd>–<kbd>5</kbd> velocità</span><span><kbd>N</kbd>/<kbd>P</kbd> video succ./prec.</span><span><kbd>L</kbd> loop</span>
+    <span><kbd>1</kbd>–<kbd>5</kbd> velocità</span><span><kbd>N</kbd>/<kbd>P</kbd> video succ./prec.</span><span><kbd>L</kbd> loop</span><span><kbd>Canc</kbd> togli la clip dall'elenco</span>
   </div>
 </section>
 
@@ -162,7 +169,16 @@ aside{display:grid;gap:12px;align-content:start}
     <video id="av" muted playsinline preload="auto"></video>
     <div class="form">
       <label class="chk"><input type="checkbox" id="autoOn" checked> Analizza automaticamente i video caricati</label>
-      <label>L'alzata è a circa … secondi dall'inizio<input id="prior" type="number" min="0" step="0.1" placeholder="vuoto = a metà clip"></label>
+      <div><div class="sub" style="font-size:14px">L'alzata è tra … secondi dall'inizio del video</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:2px"><input id="winLo" type="number" min="0" step="0.1" value="3.5" aria-label="Da secondi" style="width:90px"> e <input id="winHi" type="number" min="0" step="0.1" value="4.5" aria-label="A secondi" style="width:90px"> s</div>
+        <div class="sub" id="winTip" style="font-size:14px;margin-top:4px"></div>
+        <button id="bWinUse" hidden style="margin-top:6px">Usa l'intervallo delle tue misure</button></div>
+      <div style="border-top:1px solid var(--line);padding-top:10px">
+        <b style="font-size:15px">Cosa ha imparato dalle tue correzioni</b>
+        <div class="sub" id="learnTxt" style="font-size:14px;margin-top:4px"></div>
+        <label class="chk" style="margin-top:6px"><input type="checkbox" id="learnOn" checked> Applica la correzione appresa alle proposte</label>
+        <button id="bLearnReset" style="margin-top:6px">Azzera l'apprendimento</button>
+      </div>
       <button id="bReAn">Rianalizza questo video</button>
     </div>
   </div>
@@ -190,7 +206,7 @@ tr.rec{cursor:pointer}tr.rec:hover{background:color-mix(in srgb,var(--acc) 10%,t
   <div class="thd">
     <h2>Misure salvate <span id="cnt" class="sub" style="font:500 16px Barlow,sans-serif"></span></h2>
     <button id="bCsv">Copia CSV</button>
-    <button id="bExpAll" title="Crea un MP4 con cronometro per ogni misura salvata il cui video è caricato">🎬 Esporta clip salvate</button>
+    <button id="bExpAll" title="Crea un file ZIP con un MP4 con cronometro per ogni misura salvata il cui video è caricato">🎬 Esporta clip salvate (ZIP)</button>
     <button id="bClear">Svuota</button>
   </div>
   <div class="scroll">
@@ -299,11 +315,13 @@ const BT=(()=>{
       if(!clash)acc.push(t)}
     acc.sort((a,b)=>a.f0-b.f0);return acc;
   }
-  function rankArcs(T,fp){
+  // distance (frames) of an arc start from the expected set window [lo,hi]
+  function winDist(f0,win,N){if(!win)return Math.abs(f0-N/2)*0.8;const lo=win[0],hi=win[1];return(f0<lo?lo-f0:f0>hi?f0-hi:0)*2.5}
+  function rankArcs(T,win,N){
     const out=[];
     for(const s of T){if(!(s.ay>0.3&&s.ay<1.9)||s.pts.length<10)continue;
       let ymin=1e9;for(const p of s.pts)ymin=Math.min(ymin,p[2]);const rise=s.pts[0][2]-ymin;
-      out.push({s,score:s.pts.length+Math.min(rise,100)/5-Math.abs(s.f0-fp)*0.8})}
+      out.push({s,score:s.pts.length+Math.min(rise,100)/5-winDist(s.f0,win,N)})}
     out.sort((a,b)=>b.score-a.score);return out.map(o=>o.s);
   }
   function refine(C,s,tol0=10,coef=0.3,mm=1,vt=0.6){
@@ -324,11 +342,11 @@ const BT=(()=>{
     const v=vals();return{f0:v[0][0],f1:v[v.length-1][0],pts:v};
   }
   // full proposal from per-frame candidates
-  function propose(C,priorFrame){
-    const T=tracks(C);const arcs=rankArcs(T,priorFrame==null?C.length/2:priorFrame);
-    const fp=priorFrame==null?C.length/2:priorFrame;
+  // win: [lo,hi] frames where the set is expected, or null (= middle of clip). T: tracks already computed (optional)
+  function propose(C,win,T){
+    T=T||tracks(C);const N=C.length;const arcs=rankArcs(T,win,N);
     const R=arcs.slice(0,8).map(s=>{const r=refine(C,s);let ymin=1e9;for(const p of r.pts)ymin=Math.min(ymin,p[2]);
-      const rise=r.pts[0][2]-ymin;const score=r.pts.length+Math.min(rise,100)/5-Math.abs(r.f0-fp)*0.8;
+      const rise=r.pts[0][2]-ymin;const score=r.pts.length+Math.min(rise,100)/5-winDist(r.f0,win,N);
       return{f0:r.f0,f1:r.f1,pts:r.pts,fSet:r.f0-1,fAtt:r.f1,score}});
     R.sort((a,b)=>b.score-a.score);
     const out=[];for(const r of R)if(!out.some(o=>Math.abs(o.f0-r.f0)<3&&Math.abs(o.f1-r.f1)<3))out.push(r);
@@ -347,12 +365,12 @@ const KEY='tempoAlzata.v1',KEYS='tempoAlzata.settings';
 const FPS=[24,25,30,50,60,100,120,240];
 const SPEEDS=[0.1,0.25,0.5,1,2];
 const TIPI=['Palla alta in 4','Super/spinta in 4','Primo tempo','Fast','Secondo tempo','Pipe','Seconda linea in 1','Palla alta in 2','Spinta in 2'];
-let vids=[],cur=-1,fps=25,fpsAuto=true,mSet=null,mAtt=null,loop=false,recs=[],confirmClear=false,showTrack=true,anBusy=false;
+let learnReset=0,vids=[],cur=-1,fps=25,fpsAuto=true,mSet=null,mAtt=null,loop=false,recs=[],confirmClear=false,showTrack=true,anBusy=false;
 
 try{recs=JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch(e){recs=[]}
 const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(recs))}catch(e){}};
-try{const s=JSON.parse(localStorage.getItem(KEYS)||'{}');if(s.autoOn===false)$('autoOn').checked=false;if(s.goNext===false)$('goNext').checked=false;if(s.prior!=null&&s.prior!=='')$('prior').value=s.prior;if(s.showTrack===false)showTrack=false;if(s.expInfo===false)$('expInfo').checked=false}catch(e){}
-const storeS=()=>{try{localStorage.setItem(KEYS,JSON.stringify({autoOn:$('autoOn').checked,goNext:$('goNext').checked,prior:$('prior').value,showTrack,expInfo:$('expInfo').checked}))}catch(e){}};
+try{const s=JSON.parse(localStorage.getItem(KEYS)||'{}');if(s.autoOn===false)$('autoOn').checked=false;if(s.goNext===false)$('goNext').checked=false;if(s.winLo!=null&&s.winLo!=='')$('winLo').value=s.winLo;if(s.winHi!=null&&s.winHi!=='')$('winHi').value=s.winHi;if(s.learnOn===false)$('learnOn').checked=false;if(s.learnReset)learnReset=s.learnReset;if(s.showTrack===false)showTrack=false;if(s.expInfo===false)$('expInfo').checked=false}catch(e){}
+const storeS=()=>{try{localStorage.setItem(KEYS,JSON.stringify({autoOn:$('autoOn').checked,goNext:$('goNext').checked,winLo:$('winLo').value,winHi:$('winHi').value,learnOn:$('learnOn').checked,learnReset,showTrack,expInfo:$('expInfo').checked}))}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=t=>{if(t==null||isNaN(t))return'—';const m=Math.floor(t/60),s=t-m*60;return(m?m+':':'')+(m?s.toFixed(3).padStart(6,'0'):s.toFixed(3))};
 const num=x=>x.toFixed(2).replace('.',',');
@@ -379,14 +397,57 @@ function addFiles(list){
 function vidLabel(x){
   const a=x.an;let s='';
   if(a.st==='wait')s=' · in coda';else if(a.st==='run')s=` · ${Math.round(a.pct*100)}%`;
-  else if(a.st==='ok')s=a.arcs.length?` · ${num((a.arcs[a.ai].fAtt-a.arcs[a.ai].fSet)/a.fps)} s`:' · nessun arco';
+  else if(a.st==='ok')s=a.arcs.length?` · ${num((adjArc(a.arcs[a.ai]).fAtt-adjArc(a.arcs[a.ai]).fSet)/a.fps)} s`:' · nessun arco';
   else if(a.st==='err')s=' · errore';
   return (x.saved?'✓ ':'')+(s?s.slice(3)+' · ':'')+x.name;
 }
 function renderVids(){
-  $('vids').innerHTML=vids.map((x,i)=>`<button data-i="${i}" class="${i===cur?'cur':''} ${x.saved?'saved':''}" title="${esc(x.name)}">${esc(vidLabel(x))}</button>`).join('');
+  $('vids').innerHTML=vids.map((x,i)=>`<span class="vb"><button class="pick ${i===cur?'cur':''} ${x.saved?'saved':''}" data-i="${i}" title="${esc(x.name)}">${esc(vidLabel(x))}</button><button class="rm" data-rm="${i}" title="Togli dall'elenco" aria-label="Togli ${esc(x.name)} dall'elenco">✕</button></span>`).join('');
+  const n=vids.length,an=vids.filter(x=>x.an.st==='ok'||x.an.st==='err').length,sv=vids.filter(x=>x.saved).length;
+  $('vcount').hidden=!n;
+  $('vcount').innerHTML=`<b>${n}</b> clip in elenco · ${an} analizzate · ${sv} salvate${n-sv>0&&sv?` · ${n-sv} da fare`:''}`;
 }
-function priorTime(){const p=parseFloat($('prior').value);return isNaN(p)?(v.duration||0)/2:p}
+function removeClip(i){
+  const x=vids[i];if(!x)return;
+  x.removed=true;if(x.an.st!=='run')URL.revokeObjectURL(x.url);
+  vids.splice(i,1);
+  if(i<cur)cur--;
+  else if(i===cur){cur=-1;mSet=mAtt=null;
+    if(vids.length){open(Math.min(i,vids.length-1));return}
+    v.removeAttribute('src');v.load();$('drop').hidden=false;$('hud').hidden=true}
+  renderVids();ui();
+}
+function winSec(){let a=parseFloat($('winLo').value),b=parseFloat($('winHi').value);if(isNaN(a)&&isNaN(b))return null;if(isNaN(a))a=b;if(isNaN(b))b=a;return a<=b?[a,b]:[b,a]}
+function priorTime(){const w=winSec();return w?w[0]:(v.duration||0)/2}
+const winFrames=f=>{const w=winSec();return w?[Math.round(w[0]*f)+1,Math.round(w[1]*f)+1]:null}; // arc start = set frame + 1
+const med=a=>{const s=a.slice().sort((x,y)=>x-y);const m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const pct=(a,p)=>{const s=a.slice().sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.max(0,Math.round(p*(s.length-1))))]};
+function learned(){
+  const L=recs.filter(r=>r.rawSet!=null&&r.rawAtt!=null&&r.id>=learnReset);
+  const ok=L.filter(r=>Math.abs(r.fSet-r.rawSet)<=8&&Math.abs(r.fAtt-r.rawAtt)<=8);
+  const n=ok.length,on=$('learnOn').checked&&n>=5;
+  const dS=n?Math.round(med(ok.map(r=>r.fSet-r.rawSet))):0,dA=n?Math.round(med(ok.map(r=>r.fAtt-r.rawAtt))):0;
+  return{n,skipped:L.length-n,dS,dA,offS:on?dS:0,offA:on?dA:0,active:on};
+}
+function adjArc(a){const l=learned();return{fSet:a.fSet+l.offS,fAtt:a.fAtt+l.offA}}
+const sgn=x=>(x>0?'+':'')+x;
+function renderLearn(){
+  const l=learned();
+  let t=l.n<5?`Servono almeno 5 misure partite da una proposta automatica: per ora ${l.n}.`
+    :`Da ${l.n} misure: l'alzata va spostata di ${sgn(l.dS)} fotogrammi e l'attacco di ${sgn(l.dA)}.`+(l.active?(l.dS||l.dA?' La correzione viene applicata alle proposte.':' Le proposte sono già centrate: nessuna correzione.'):' Correzione non applicata.');
+  if(l.skipped)t+=` ${l.skipped} misure ignorate perché l'app aveva scelto l'azione sbagliata.`;
+  $('learnTxt').textContent=t;
+  const ts=recs.map(r=>r.tSet).filter(x=>x!=null);
+  if(ts.length>=3){const lo=Math.max(0,Math.floor((pct(ts,0.1)-0.1)*10)/10),hi=Math.ceil((pct(ts,0.9)+0.1)*10)/10;
+    $('winTip').textContent=`Nelle tue ${ts.length} misure l'alzata cade tra ${num(pct(ts,0))} e ${num(pct(ts,1))} s.`;
+    const w=winSec();$('bWinUse').hidden=!!(w&&Math.abs(w[0]-lo)<0.05&&Math.abs(w[1]-hi)<0.05);$('bWinUse').dataset.lo=lo;$('bWinUse').dataset.hi=hi;
+    $('bWinUse').textContent=`Usa l'intervallo delle tue misure (${num(lo)}–${num(hi)} s)`}
+  else{$('winTip').textContent='';$('bWinUse').hidden=true}
+}
+function rerankAll(){
+  for(const x of vids)if(x.an.st==='ok'&&x.an.C){const r=BT.propose(x.an.C,winFrames(x.an.fps),x.an.T);x.an.arcs=r.arcs;x.an.ai=0}
+  renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(0);else ui();
+}
 function open(i){
   if(i<0||i>=vids.length)return;
   cur=i;mSet=mAtt=null;const x=vids[i];x.touched=false;renderVids();
@@ -419,12 +480,12 @@ function applyAuto(ai){
   x.an.ai=((ai%x.an.arcs.length)+x.an.arcs.length)%x.an.arcs.length;
   const a=x.an.arcs[x.an.ai];
   if(fpsAuto&&fps!==x.an.fps){fps=x.an.fps;fpsOpts()}
-  mSet=a.fSet;mAtt=a.fAtt;x.touched=false;goFrame(mSet);renderVids();ui();
+  const j=adjArc(a);mSet=j.fSet;mAtt=j.fAtt;x.touched=false;goFrame(mSet);renderVids();ui();
 }
 function autoArc(){const x=item();return x&&x.an.st==='ok'&&x.an.arcs.length?x.an.arcs[x.an.ai]:null}
 function origin(){
   const a=autoArc();if(!a)return{k:'man',t:'Manuale'};
-  if(mSet===a.fSet&&mAtt===a.fAtt)return{k:'auto',t:'Automatico'};
+  const j=adjArc(a);if(mSet===j.fSet&&mAtt===j.fAtt)return{k:'auto',t:'Automatico'};
   return{k:'corr',t:'Corretto'};
 }
 
@@ -434,7 +495,7 @@ function pump(){
   if(!x){$('anTxt').textContent=vids.length?'Analisi completata per tutti i video caricati.':'Ogni video caricato viene analizzato qui sotto, uno alla volta (pochi secondi per clip).';$('anBar').style.width=vids.length?'100%':'0';return}
   anBusy=true;x.an.st='run';x.an.pct=0;renderVids();
   $('anTxt').textContent='Analizzo: '+x.name;
-  analyze(x).catch(err=>{console.log(err);x.an.st='err'}).finally(()=>{anBusy=false;renderVids();
+  analyze(x).catch(err=>{console.log(err);x.an.st='err'}).finally(()=>{anBusy=false;if(x.removed)URL.revokeObjectURL(x.url);renderVids();
     if(x===item()){if(x.an.st==='ok'&&!x.touched&&mSet==null&&mAtt==null)applyAuto(0);ui()}
     pump()});
 }
@@ -447,9 +508,8 @@ function makeProc(W,H){
     if(ring.length===3){seq.push({key:ring[1].key,c:BT.candidates(ring[0].g,ring[1].g,ring[2].g,W,H)});ring.shift()}}};
 }
 function finishAn(x,C,f,vw,W){
-  const pt=parseFloat($('prior').value);
-  const r=BT.propose(C,isNaN(pt)?null:pt*f);
-  x.an={st:'ok',pct:1,fps:f,N:C.length,arcs:r.arcs,ai:0,sc:vw/W};
+  const r=BT.propose(C,winFrames(f));
+  x.an={st:'ok',pct:1,fps:f,N:C.length,arcs:r.arcs,ai:0,sc:vw/W,C,T:r.T};
 }
 const setPct=(x,p)=>{x.an.pct=Math.min(0.99,p);$('anBar').style.width=(x.an.pct*100).toFixed(0)+'%'};
 async function analyze(x){
@@ -589,22 +649,46 @@ async function exportCurrent(){
   catch(e){expStatus('Esportazione non riuscita: '+(e&&e.message||e),null)}
   finally{expBusy=false;$('bExp').disabled=$('bExpAll').disabled=false}
 }
+/* minimal ZIP writer (store, no compression: MP4 is already compressed) */
+const CRCT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRCT[(c^u8[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+async function makeZip(files){
+  const enc=new TextEncoder(),parts=[],central=[],d=new Date();let off=0;
+  const tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dy=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){
+    const data=new Uint8Array(await f.blob.arrayBuffer()),nm=enc.encode(f.name),crc=crc32(data),sz=data.length;
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint16(10,tm,true);h.setUint16(12,dy,true);
+    h.setUint32(14,crc,true);h.setUint32(18,sz,true);h.setUint32(22,sz,true);h.setUint16(26,nm.length,true);
+    parts.push(h,nm,f.blob);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint16(12,tm,true);c.setUint16(14,dy,true);
+    c.setUint32(16,crc,true);c.setUint32(20,sz,true);c.setUint32(24,sz,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    central.push(c,nm);off+=30+nm.length+sz}
+  let cs=0;for(const p of central)cs+=p.byteLength;
+  const e=new DataView(new ArrayBuffer(22));
+  e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...central,e],{type:'application/zip'});
+}
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 async function exportSaved(){
   if(expBusy)return;
   const list=recs.map(r=>({r,x:vids.find(v=>v.name===r.video)})).filter(o=>o.x&&o.r.fAtt>o.r.fSet);
   const miss=recs.length-list.length;
   if(!list.length){expStatus(recs.length?'Carica prima i video delle misure salvate (stesso nome file).':'Nessuna misura salvata.',null);return}
-  let dir=null;
-  if(window.showDirectoryPicker){try{dir=await window.showDirectoryPicker({mode:'readwrite'})}catch(e){return}}
-  expBusy=true;$('bExp').disabled=$('bExpAll').disabled=true;let ok=0;const used=new Set();
+  const zipName=`Tempo alzata ${today()}.zip`;let fh=null;
+  if(window.showSaveFilePicker){try{fh=await window.showSaveFilePicker({suggestedName:zipName,types:[{description:'Archivio ZIP',accept:{'application/zip':['.zip']}}]})}catch(e){if(e&&e.name==='AbortError')return;fh=null}}
+  expBusy=true;$('bExp').disabled=$('bExpAll').disabled=true;const out=[],used=new Set(),done=[];
   try{for(let i=0;i<list.length;i++){const{r,x}=list[i];
       const blob=await exportClip(x.file,r.fSet,r.fAtt,r.fps,infoText(r.tipo,r.chi),p=>expStatus(`Clip ${i+1} di ${list.length}… ${Math.round(p*100)}%`,(i+p)/list.length));
       let name=outName(r.video,r.dt);if(used.has(name))name=name.replace(/\.mp4$/,'_'+(i+1)+'.mp4');used.add(name);
-      if(dir){const fh=await dir.getFileHandle(name,{create:true});const w=await fh.createWritable();await w.write(blob);await w.close()}
-      else{download(blob,name);await new Promise(r=>setTimeout(r,600))}
-      ok++}
-    expStatus(`Esportate ${ok} clip${dir?' nella cartella scelta':''}.`+(miss?` ${miss} misure saltate perché il video non è caricato.`:''),null)}
-  catch(e){expStatus(`Esportazione interrotta dopo ${ok} clip: `+(e&&e.message||e),null)}
+      out.push({name,blob});done.push(r)}
+    expStatus('Creo il file ZIP…',1);
+    out.push({name:'misure.csv',blob:new Blob(['\ufeff'+csv(done)],{type:'text/csv'})});
+    const zip=await makeZip(out);
+    if(fh){const w=await fh.createWritable();await w.write(zip);await w.close()}else download(zip,zipName);
+    expStatus(`Esportate ${done.length} clip in “${fh?fh.name:zipName}”, con il file misure.csv.`+(miss?` ${miss} misure saltate perché il video non è caricato.`:''),null)}
+  catch(e){expStatus(`Esportazione interrotta dopo ${done.length} clip: `+(e&&e.message||e),null)}
   finally{expBusy=false;$('bExp').disabled=$('bExpAll').disabled=false}
 }
 
@@ -654,12 +738,13 @@ function save(){
   const df=mAtt-mSet,a=autoArc(),o=origin();
   recs.push({id:Date.now(),video:item().name,fSet:mSet,fAtt:mAtt,fps,tSet:+(mSet/fps).toFixed(4),tAtt:+(mAtt/fps).toFixed(4),dt:+(df/fps).toFixed(4),frames:df,
     tipo:$('tipo').value.trim(),chi:$('chi').value.trim(),note:$('note').value.trim(),ts:new Date().toISOString(),
-    orig:o.k,autoDt:a?+((a.fAtt-a.fSet)/fps).toFixed(4):null});
+    orig:o.k,autoDt:a?+((adjArc(a).fAtt-adjArc(a).fSet)/fps).toFixed(4):null,rawSet:a?a.fSet:null,rawAtt:a?a.fAtt:null,autoSet:a?adjArc(a).fSet:null,autoAtt:a?adjArc(a).fAtt:null});
   store();item().saved=true;$('note').value='';renderRecs();
   if($('goNext').checked&&cur<vids.length-1){open(cur+1)}else{mSet=mAtt=null;renderVids();ui()}
   flash('Salvata ✓');
 }
 function renderRecs(){
+  renderLearn();
   $('cnt').textContent=recs.length?`· ${recs.length}`:'';
   $('empty').style.display=recs.length?'none':'';
   const on={auto:'Automatico',corr:'Corretto',man:'Manuale'};
@@ -675,11 +760,11 @@ function renderRecs(){
     html+=`<div style="margin-top:12px;font-size:14px">Proposte automatiche confermate senza modifiche: <b style="color:var(--ink)">${ok} su ${withAuto.length}</b>${errs.length?` · scarto medio quando corrette: ${(errs.reduce((x,y)=>x+y,0)/errs.length).toFixed(2)} s`:''}</div>`}
   $('stats').innerHTML=html;
 }
-function csv(){
+function csv(list){list=list||recs;
   const h=['n','video','tipo','attaccante','t_alzata_s','t_attacco_s','tempo_s','fotogrammi','fps','origine','tempo_auto_s','note'];
   const q=s=>{s=String(s??'');return/[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
   const c=x=>x==null?'':x.toFixed(3).replace('.',',');
-  return[h.join(';'),...recs.map((r,i)=>[i+1,r.video,r.tipo,r.chi,c(r.tSet),c(r.tAtt),c(r.dt),r.frames,r.fps,r.orig||'man',c(r.autoDt),r.note].map(q).join(';'))].join('\n');
+  return[h.join(';'),...list.map((r,i)=>[i+1,r.video,r.tipo,r.chi,c(r.tSet),c(r.tAtt),c(r.dt),r.frames,r.fps,r.orig||'man',c(r.autoDt),r.note].map(q).join(';'))].join('\n');
 }
 
 /* ---------- events ---------- */
@@ -688,7 +773,7 @@ const stage=$('stage');
 stage.addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
 stage.addEventListener('dragleave',()=>$('drop').classList.remove('over'));
 stage.addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');addFiles(e.dataTransfer.files)});
-$('vids').addEventListener('click',e=>{const b=e.target.closest('button');if(b)open(+b.dataset.i)});
+$('vids').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.rm!=null)removeClip(+b.dataset.rm);else open(+b.dataset.i)});
 $('speeds').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSpeed(+b.dataset.s);ui()}});
 $('fps').addEventListener('change',e=>{if(e.target.value==='auto'){fpsAuto=true;const x=item();if(x&&x.an.st==='ok'){fps=x.an.fps}else if(v.src)detectFps(v,v.currentTime)}else{fpsAuto=false;fps=+e.target.value}fpsOpts();ui()});
 $('bBack').onclick=()=>step(-1);$('bFwd').onclick=()=>step(1);$('bBack10').onclick=()=>step(-10);$('bFwd10').onclick=()=>step(10);
@@ -700,7 +785,11 @@ $('bLoop').onclick=()=>{loop=!loop;ui()};
 $('bTrack').onclick=()=>{showTrack=!showTrack;storeS();ui()};
 $('bReAn').onclick=()=>{const x=item();if(!x||x.an.st==='run')return;x.an={st:'wait',pct:0};mSet=mAtt=null;renderVids();ui();pump()};
 $('autoOn').onchange=()=>{storeS();if($('autoOn').checked){for(const x of vids)if(x.an.st==='off')x.an={st:'wait',pct:0};renderVids();pump()}};
-$('goNext').onchange=storeS;$('expInfo').onchange=storeS;$('bExp').onclick=exportCurrent;$('bExpAll').onclick=exportSaved;$('prior').onchange=storeS;
+$('goNext').onchange=storeS;$('expInfo').onchange=storeS;$('bExp').onclick=exportCurrent;$('bExpAll').onclick=exportSaved;const onWin=()=>{storeS();rerankAll();renderLearn()};$('winLo').onchange=onWin;$('winHi').onchange=onWin;
+$('bWinUse').onclick=()=>{$('winLo').value=$('bWinUse').dataset.lo;$('winHi').value=$('bWinUse').dataset.hi;onWin()};
+$('learnOn').onchange=()=>{storeS();renderLearn();renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(x.an.ai);else ui()};
+let lrConfirm=false;$('bLearnReset').onclick=()=>{if(!lrConfirm){lrConfirm=true;$('bLearnReset').textContent='Sicuro? Clicca ancora';setTimeout(()=>{lrConfirm=false;$('bLearnReset').textContent="Azzera l'apprendimento"},2500);return}
+  lrConfirm=false;learnReset=Date.now();storeS();$('bLearnReset').textContent="Azzera l'apprendimento";renderLearn();renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(x.an.ai);else ui()};
 seek.addEventListener('input',()=>{v.currentTime=+seek.value});
 for(const ev of['timeupdate','seeked','play','pause','ratechange','loadeddata'])v.addEventListener(ev,ui);
 new ResizeObserver(drawOv).observe(stage);
@@ -735,6 +824,7 @@ document.addEventListener('keydown',e=>{
   else if(k==='q')goFrame(mSet);else if(k==='w')goFrame(mAtt);
   else if(k==='g')$('bAlt').click();else if(k==='t')$('bTrack').click();
   else if(k==='enter')save();else if(k==='l'){loop=!loop;ui()}
+  else if(k==='delete'||k==='backspace'){if(cur>=0)removeClip(cur)}
   else if(k==='n')open(cur+1);else if(k==='p')open(cur-1);
   else if(/^[1-5]$/.test(k)){setSpeed(SPEEDS[+k-1]);ui()}
   else h=false;
