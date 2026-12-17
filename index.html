@@ -659,7 +659,7 @@ let expBusy=false;
 function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
 function drawWatch(g,W,H,n,fs,fa,f,info){
   const u=Math.min(H/720,W/1280),dt=(fa-fs)/f,t=Math.max(0,Math.min(n-fs,fa-fs))/f,st=n<fs?0:n<fa?1:2;
-  const bw=310*u,bh=(info?152:124)*u,x=W-bw-24*u,y=24*u,px=x+20*u,pw=bw-40*u;
+  const bw=310*u,bh=(info?152:124)*u,x=24*u,y=24*u,px=x+20*u,pw=bw-40*u;
   g.save();g.textBaseline='alphabetic';
   g.fillStyle='rgba(7,16,42,.84)';rr(g,x,y,bw,bh,14*u);g.fill();
   if(st===2){g.lineWidth=4*u;g.strokeStyle='#ffc928';rr(g,x,y,bw,bh,14*u);g.stroke()}
@@ -673,7 +673,7 @@ function drawWatch(g,W,H,n,fs,fa,f,info){
   g.fillStyle=st===2?'#ffc928':'#2f8cff';g.fillRect(px,y+114*u,pw*(dt>0?t/dt:0),5*u);
   if(info){g.font=`500 ${19*u}px Barlow, sans-serif`;g.fillStyle='#eef2fa';let s=info;
     while(s.length>3&&g.measureText(s).width>pw)s=s.slice(0,-2)+'…';g.fillText(s,px,y+142*u)}
-  const tag=(label,col)=>{g.font=`700 ${22*u}px Barlow, sans-serif`;const w=g.measureText(label).width+28*u,tx=x+bw-w,ty=y+bh+10*u;
+  const tag=(label,col)=>{g.font=`700 ${22*u}px Barlow, sans-serif`;const w=g.measureText(label).width+28*u,tx=x,ty=y+bh+10*u;
     g.fillStyle=col;rr(g,tx,ty,w,36*u,18*u);g.fill();g.fillStyle='#fff';g.fillText(label,tx+14*u,ty+25*u)};
   if(n>=fs&&n<fa&&n<fs+Math.round(f*0.6))tag('Alzata','#2f8cff');
   if(n>=fa&&n<fa+Math.round(f*0.8))tag('Attacco','#ff4d5e');
