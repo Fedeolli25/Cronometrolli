@@ -220,6 +220,26 @@ tr.rec{cursor:pointer}tr.rec:hover{background:color-mix(in srgb,var(--acc) 10%,t
 </section>
 </main>
 
+<style>
+#anDlg{border:0;border-radius:16px;padding:0;background:var(--panel);color:var(--ink);width:min(440px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.45)}
+#anDlg::backdrop{background:rgba(7,16,42,.65)}
+#anDlg form{padding:22px;display:grid;gap:12px}
+#anDlg h2{font-size:30px}
+#anDlg .rng{display:flex;gap:10px;align-items:center;font-size:18px}
+#anDlg .rng input{width:110px;font-size:22px;font-weight:600}
+#anDlg .btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:4px}
+#anDlg .go{background:var(--acc);color:#111;border:0}
+</style>
+<dialog id="anDlg" aria-labelledby="dlgT">
+  <form id="dlgF" method="dialog">
+    <h2 id="dlgT">Dove si trova l'alzata?</h2>
+    <div class="sub" id="dlgTxt"></div>
+    <div class="rng"><span>Tra</span><input id="dLo" type="number" min="0" step="0.1" aria-label="Da secondi"><span>e</span><input id="dHi" type="number" min="0" step="0.1" aria-label="A secondi"><span>secondi</span></div>
+    <div class="sub" style="font-size:14px">dall'inizio del video. Lascia vuoto per cercarla a metà clip.</div>
+    <button type="button" id="dUse" hidden></button>
+    <div class="btns"><button type="button" id="dSkip">Non analizzare</button><button type="submit" class="go" id="dGo">Avvia analisi (Invio)</button></div>
+  </form>
+</dialog>
 <script src="mp4box.all.min.js"></script>
 <script src="mp4-muxer.js"></script>
 <script>
@@ -391,12 +411,12 @@ function addFiles(list){
   const fs=[...list].filter(f=>f.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name));
   if(!fs.length)return;
   const first=vids.length;
-  for(const f of fs)vids.push({name:f.name,file:f,url:URL.createObjectURL(f),an:{st:$('autoOn').checked?'wait':'off',pct:0},saved:false});
-  renderVids();open(first);pump();
+  for(const f of fs)vids.push({name:f.name,file:f,url:URL.createObjectURL(f),an:{st:$('autoOn').checked?'hold':'off',pct:0},saved:false});
+  renderVids();open(first);askWindow();
 }
 function vidLabel(x){
   const a=x.an;let s='';
-  if(a.st==='wait')s=' · in coda';else if(a.st==='run')s=` · ${Math.round(a.pct*100)}%`;
+  if(a.st==='hold')s=' · in attesa';else if(a.st==='wait')s=' · in coda';else if(a.st==='run')s=` · ${Math.round(a.pct*100)}%`;
   else if(a.st==='ok')s=a.arcs.length?` · ${num((adjArc(a.arcs[a.ai]).fAtt-adjArc(a.arcs[a.ai]).fSet)/a.fps)} s`:' · nessun arco';
   else if(a.st==='err')s=' · errore';
   return (x.saved?'✓ ':'')+(s?s.slice(3)+' · ':'')+x.name;
@@ -406,6 +426,29 @@ function renderVids(){
   const n=vids.length,an=vids.filter(x=>x.an.st==='ok'||x.an.st==='err').length,sv=vids.filter(x=>x.saved).length;
   $('vcount').hidden=!n;
   $('vcount').innerHTML=`<b>${n}</b> clip in elenco · ${an} analizzate · ${sv} salvate${n-sv>0&&sv?` · ${n-sv} da fare`:''}`;
+}
+function askWindow(){
+  const held=vids.filter(x=>x.an.st==='hold').length;if(!held)return;
+  const d=$('anDlg');
+  $('dlgTxt').textContent=held===1?'Hai caricato 1 clip da analizzare.':`Hai ${held} clip da analizzare.`;
+  if(!d.open){$('dLo').value=$('winLo').value;$('dHi').value=$('winHi').value;
+    const u=$('bWinUse');$('dUse').hidden=u.hidden||!u.dataset.lo;
+    if(!$('dUse').hidden){$('dUse').dataset.lo=u.dataset.lo;$('dUse').dataset.hi=u.dataset.hi;$('dUse').textContent=`Usa l'intervallo delle tue misure (${num(+u.dataset.lo)}–${num(+u.dataset.hi)} s)`}
+    try{d.showModal()}catch(e){d.setAttribute('open','')}
+    setTimeout(()=>{$('dLo').focus();$('dLo').select()},30)}
+}
+function startHeld(){
+  $('winLo').value=$('dLo').value;$('winHi').value=$('dHi').value;storeS();
+  for(const x of vids)if(x.an.st==='hold')x.an={st:'wait',pct:0};
+  try{$('anDlg').close()}catch(e){$('anDlg').removeAttribute('open')}
+  rerankAll();renderLearn();
+  const x=item();if(x&&x.an.st==='wait'&&mSet==null&&!x.touched){v.currentTime=Math.max(0,priorTime()-0.4)}
+  pump();
+}
+function skipHeld(){
+  for(const x of vids)if(x.an.st==='hold')x.an={st:'off',pct:0};
+  try{$('anDlg').close()}catch(e){$('anDlg').removeAttribute('open')}
+  renderVids();ui();
 }
 function removeClip(i){
   const x=vids[i];if(!x)return;
@@ -784,7 +827,11 @@ $('bReset').onclick=()=>{const x=item();if(x&&x.an.st==='ok')applyAuto(x.an.ai)}
 $('bLoop').onclick=()=>{loop=!loop;ui()};
 $('bTrack').onclick=()=>{showTrack=!showTrack;storeS();ui()};
 $('bReAn').onclick=()=>{const x=item();if(!x||x.an.st==='run')return;x.an={st:'wait',pct:0};mSet=mAtt=null;renderVids();ui();pump()};
-$('autoOn').onchange=()=>{storeS();if($('autoOn').checked){for(const x of vids)if(x.an.st==='off')x.an={st:'wait',pct:0};renderVids();pump()}};
+$('autoOn').onchange=()=>{storeS();if($('autoOn').checked){for(const x of vids)if(x.an.st==='off')x.an={st:'hold',pct:0};renderVids();askWindow()}};
+$('dlgF').addEventListener('submit',e=>{e.preventDefault();startHeld()});
+$('dSkip').onclick=skipHeld;
+$('anDlg').addEventListener('cancel',e=>{e.preventDefault();skipHeld()});
+$('dUse').onclick=()=>{$('dLo').value=$('dUse').dataset.lo;$('dHi').value=$('dUse').dataset.hi;$('dGo').focus()};
 $('goNext').onchange=storeS;$('expInfo').onchange=storeS;$('bExp').onclick=exportCurrent;$('bExpAll').onclick=exportSaved;const onWin=()=>{storeS();rerankAll();renderLearn()};$('winLo').onchange=onWin;$('winHi').onchange=onWin;
 $('bWinUse').onclick=()=>{$('winLo').value=$('bWinUse').dataset.lo;$('winHi').value=$('bWinUse').dataset.hi;onWin()};
 $('learnOn').onchange=()=>{storeS();renderLearn();renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(x.an.ai);else ui()};
@@ -812,6 +859,7 @@ $('bCsv').onclick=async()=>{const t=csv(),box=$('csvBox');box.value=t;box.style.
 $('bClear').onclick=()=>{if(!recs.length)return;if(!confirmClear){confirmClear=true;$('bClear').textContent='Sicuro? Clicca ancora';setTimeout(()=>{confirmClear=false;$('bClear').textContent='Svuota'},2500);return}
   recs=[];store();renderRecs();confirmClear=false;$('bClear').textContent='Svuota'};
 document.addEventListener('keydown',e=>{
+  if($('anDlg').open)return;
   const tag=(e.target.tagName||'').toLowerCase();
   if(tag==='input'&&e.target.type!=='range'&&e.target.type!=='checkbox'||tag==='textarea'||tag==='select'){if(e.key==='Enter'&&tag==='input'){e.preventDefault();e.target.blur();save()}return}
   if(e.metaKey||e.ctrlKey||e.altKey)return;
