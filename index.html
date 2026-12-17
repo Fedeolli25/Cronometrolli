@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tempo alzata-attacco</title>
+<meta name="claude:search" content="Cronometro video per la pallavolo: si caricano clip di azioni e l'app segue il pallone, propone il tocco della palleggiatrice e quello d'attacco e calcola il tempo che intercorre; si corregge fotogramma per fotogramma. Lettore video scuro con accento giallo e traiettoria del pallone disegnata sopra, pannello del tempo, tabella delle misure con statistiche per tipo di alzata ed esportazione CSV. Simile a uno strumento di video analisi o scouting.">
+<meta name="theme-color" content="#07102a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tempo alzata">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f6,#0a1428);--panel:light-dark(#ffffff,#122041);--ink:light-dark(#0c1730,#eef2fa);--mut:light-dark(#55627d,#9aa8c6);--line:light-dark(#d5dbe7,#233559);--acc:#ffc928;--set:#2f8cff;--att:#ff4d5e;--deep:#07102a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600}
+button:hover{border-color:var(--mut)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+input[type=checkbox]{min-height:0;width:20px;height:20px;accent-color:var(--acc)}
+.scroll{overflow-x:auto}
+kbd{font:600 13px/1 Barlow,sans-serif;padding:3px 6px;border-radius:5px;border:1px solid var(--line);background:var(--bg)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--deep);color:#eef2fa;padding:14px 20px;display:flex;gap:12px 20px;align-items:center;flex-wrap:wrap}
+header h1{font-size:34px}
+header h1 span{color:var(--acc)}
+header p{margin:0;color:#9aa8c6;font-size:15px;flex:1 1 260px}
+.load{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;font-weight:600;cursor:pointer;background:var(--acc);color:#111}
+</style>
+<header>
+  <h1>Tempo <span>alzata → attacco</span></h1>
+  <p>Carica le clip: l'app segue il pallone e propone i due tocchi. Tu controlli, correggi di un fotogramma se serve e salvi.</p>
+  <label class="load">+ Carica video<input id="file" type="file" accept="video/*" multiple hidden></label>
+</header>
+
+<style>
+main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){main{grid-template-columns:minmax(0,1fr) 370px}}
+.stage{background:#000;border-radius:14px;overflow:hidden;position:relative;aspect-ratio:16/9;display:grid;place-items:center}
+.stage video{width:100%;height:100%;object-fit:contain;display:block}
+#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.drop{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#9aa8c6;padding:20px;border:2px dashed #2a3c66;border-radius:14px}
+.drop[hidden]{display:none}
+.drop.over{border-color:var(--acc);color:var(--acc)}
+.hud{position:absolute;left:10px;top:10px;background:rgba(7,16,42,.8);color:#fff;padding:6px 10px;border-radius:8px;font:600 15px/1.2 Barlow,sans-serif;pointer-events:none}
+.bar{position:relative;height:44px;margin-top:10px}
+.bar input{width:100%;height:44px;padding:0;border:0;background:none;accent-color:var(--acc)}
+.mk{position:absolute;top:4px;width:3px;height:12px;border-radius:2px;transform:translateX(-1px);pointer-events:none}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;align-items:center}
+.ctl .grp{display:flex;gap:4px}
+.on{background:var(--acc)!important;color:#111!important;border-color:var(--acc)!important}
+.vids{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.vids button{font-weight:500;font-size:14px;min-height:36px;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vids button.cur{border-color:var(--acc);box-shadow:inset 0 -3px 0 var(--acc)}
+.vids button.saved{opacity:.6}
+.keys{color:var(--mut);font-size:14px;margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px}
+</style>
+<main>
+<section>
+  <div class="stage" id="stage">
+    <video id="v" playsinline preload="auto"></video>
+    <canvas id="ov"></canvas>
+    <div class="drop" id="drop"><div><b style="font-size:20px;color:#eef2fa">Trascina qui i video</b><br>oppure usa “Carica video”. Restano sul tuo computer: niente viene caricato online.</div></div>
+    <div class="hud" id="hud" hidden></div>
+  </div>
+  <div class="bar"><input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Posizione nel video"><div id="mks"></div></div>
+  <div class="ctl">
+    <div class="grp">
+      <button id="bBack10" title="-10 fotogrammi">«10</button>
+      <button id="bBack" title="Fotogramma precedente">‹ 1</button>
+      <button id="bPlay" style="min-width:90px">▶ Play</button>
+      <button id="bFwd" title="Fotogramma successivo">1 ›</button>
+      <button id="bFwd10" title="+10 fotogrammi">10»</button>
+    </div>
+    <div class="grp" id="speeds"></div>
+    <label style="display:flex;gap:6px;align-items:center">fps <select id="fps"></select></label>
+    <button id="bLoop" title="Ripeti il tratto tra i due tocchi">⟲ Loop</button>
+    <button id="bTrack" title="Mostra la traiettoria del pallone (T)">◌ Traccia</button>
+  </div>
+  <div class="vids" id="vids"></div>
+  <div class="keys">
+    <span><kbd>A</kbd> tocco alzata</span><span><kbd>S</kbd> tocco attacco</span><span><kbd>Invio</kbd> salva</span>
+    <span><kbd>←</kbd><kbd>→</kbd> 1 fotogramma</span><span><kbd>Shift</kbd>+frecce 10</span><span><kbd>Spazio</kbd> play/pausa</span>
+    <span><kbd>Q</kbd>/<kbd>W</kbd> vai al tocco alzata/attacco</span><span><kbd>G</kbd> altro arco</span><span><kbd>T</kbd> traccia</span>
+    <span><kbd>1</kbd>–<kbd>5</kbd> velocità</span><span><kbd>N</kbd>/<kbd>P</kbd> video succ./prec.</span><span><kbd>L</kbd> loop</span>
+  </div>
+</section>
+
+<style>
+aside{display:grid;gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.big{font-size:72px;color:var(--ink);letter-spacing:-1px}
+.big small{font-size:28px;color:var(--mut);margin-left:4px}
+.sub{color:var(--mut);font-size:15px}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:20px;background:color-mix(in srgb,var(--acc) 25%,transparent);color:var(--ink)}
+.tag.man{background:color-mix(in srgb,var(--mut) 20%,transparent)}
+.tk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.tk button{display:grid;justify-items:start;padding:8px 12px;min-height:64px;text-align:start;border-width:2px}
+.tk button b{font-size:13px;font-weight:600;color:var(--mut)}
+.tk .s{border-color:var(--set)}.tk .a{border-color:var(--att)}
+.tk .val{font:700 22px/1.1 "Barlow Condensed",sans-serif}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.row button{flex:1 1 auto;font-size:15px}
+.form{display:grid;gap:8px;margin-top:12px}
+.form label{display:grid;gap:2px;font-size:14px;color:var(--mut)}
+.save{background:var(--acc);color:#111;border:0;width:100%;margin-top:4px}
+.chk{display:flex!important;grid-template-columns:none!important;gap:8px!important;align-items:center;color:var(--ink)!important;font-size:15px!important}
+.prog{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+#av{width:100%;max-width:220px;aspect-ratio:16/9;background:#000;border-radius:8px;display:none;margin-top:8px}
+</style>
+<aside>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="sub">Tempo misurato</span><span id="orig"></span></div>
+    <div class="num big" id="dt">—<small>s</small></div>
+    <div class="sub" id="dtf">Carica un video per iniziare</div>
+    <div class="tk">
+      <button class="s" id="bSet" title="Segna qui il tocco alzata (A)"><b>A · Tocco alzata</b><span class="val" id="vSet">—</span></button>
+      <button class="a" id="bAtt" title="Segna qui il tocco attacco (S)"><b>S · Tocco attacco</b><span class="val" id="vAtt">—</span></button>
+    </div>
+    <div class="row">
+      <button id="bGoSet" title="Vai al tocco alzata (Q)">↦ Vai all'alzata</button>
+      <button id="bGoAtt" title="Vai al tocco attacco (W)">↦ Vai all'attacco</button>
+    </div>
+    <div class="row" id="autoRow">
+      <button id="bAlt" title="Prova un altro arco proposto (G)">↻ Altro arco</button>
+      <button id="bReset" title="Torna alla proposta automatica">Ripristina proposta</button>
+    </div>
+    <div class="form">
+      <label>Tipo di alzata<input id="tipo" list="tipi" placeholder="es. Palla alta in 4"></label>
+      <datalist id="tipi"></datalist>
+      <label>Attaccante<input id="chi" placeholder="Nome o numero"></label>
+      <label>Note<input id="note" placeholder="Facoltative"></label>
+      <button class="save" id="bSave">Salva misura (Invio)</button>
+      <label class="chk"><input type="checkbox" id="goNext" checked> Dopo il salvataggio passa al video successivo</label>
+      <button id="bExp" title="Crea un MP4 con il cronometro che parte sull'alzata e si ferma sull'attacco">🎬 Esporta clip con cronometro</button>
+      <label class="chk"><input type="checkbox" id="expInfo" checked> Scrivi nel video anche tipo di alzata e attaccante</label>
+      <div class="sub" id="expTxt" hidden></div>
+      <div class="prog" id="expProg" hidden><i id="expBar"></i></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:24px">Analisi automatica</h2>
+    <div class="sub" id="anTxt" style="margin-top:6px">Ogni video caricato viene analizzato qui sotto, uno alla volta (pochi secondi per clip).</div>
+    <div class="prog"><i id="anBar"></i></div>
+    <video id="av" muted playsinline preload="auto"></video>
+    <div class="form">
+      <label class="chk"><input type="checkbox" id="autoOn" checked> Analizza automaticamente i video caricati</label>
+      <label>L'alzata è a circa … secondi dall'inizio<input id="prior" type="number" min="0" step="0.1" placeholder="vuoto = a metà clip"></label>
+      <button id="bReAn">Rianalizza questo video</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:24px">Medie per tipo</h2>
+    <div id="stats" class="sub" style="margin-top:8px">Nessuna misura salvata.</div>
+  </div>
+</aside>
+
+<style>
+.full{grid-column:1/-1}
+.thd{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.thd h2{font-size:26px;flex:1 1 auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:start;color:var(--mut);font-weight:600;font-size:13px;border-bottom:1px solid var(--line);padding:6px 8px}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n{font:700 20px/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+tr.rec{cursor:pointer}tr.rec:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.del{min-height:36px;padding:0 10px;font-size:14px}
+.csv{display:none;width:100%;min-height:140px;margin-top:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:13px/1.4 ui-monospace,monospace;padding:8px}
+.bar2{height:8px;background:var(--acc);border-radius:4px}
+</style>
+<section class="card full">
+  <div class="thd">
+    <h2>Misure salvate <span id="cnt" class="sub" style="font:500 16px Barlow,sans-serif"></span></h2>
+    <button id="bCsv">Copia CSV</button>
+    <button id="bExpAll" title="Crea un MP4 con cronometro per ogni misura salvata il cui video è caricato">🎬 Esporta clip salvate</button>
+    <button id="bClear">Svuota</button>
+  </div>
+  <div class="scroll">
+    <table class="stack" id="tab">
+      <thead><tr><th>#</th><th>Video</th><th>Tipo</th><th>Attaccante</th><th>Alzata</th><th>Attacco</th><th>Tempo</th><th>Fotogr.</th><th>Origine</th><th>Note</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="sub" id="empty">Le misure restano salvate in questo browser. Clicca una riga per tornare a quell'azione (se il video è caricato). La colonna “Origine” dice se hai confermato la proposta automatica o l'hai corretta: utile per capire quanto ci si può fidare dell'analisi.</p>
+  <textarea class="csv" id="csvBox" readonly aria-label="CSV"></textarea>
+</section>
+</main>
+
+<script src="mp4box.all.min.js"></script>
+<script src="mp4-muxer.js"></script>
+<script>
+// Ball tracking core (pure functions, no DOM)
+const BT=(()=>{
+  // --- least squares fits, centred on t0 for stability
+  function fit(ts,vs,deg){
+    const n=ts.length;let t0=0;for(const t of ts)t0+=t;t0/=n;
+    if(deg===1||n<3){let sx=0,sy=0,sxx=0,sxy=0;for(let i=0;i<n;i++){const x=ts[i]-t0;sx+=x;sy+=vs[i];sxx+=x*x;sxy+=x*vs[i]}
+      const d=n*sxx-sx*sx;const b=d?(n*sxy-sx*sy)/d:0,c=(sy-b*sx)/n;return{a:0,b,c,t0}}
+    let s1=0,s2=0,s3=0,s4=0,y0=0,y1=0,y2=0;
+    for(let i=0;i<n;i++){const x=ts[i]-t0,x2=x*x,y=vs[i];s1+=x;s2+=x2;s3+=x2*x;s4+=x2*x2;y0+=y;y1+=x*y;y2+=x2*y}
+    // solve [[s4 s3 s2][s3 s2 s1][s2 s1 n]] [a b c] = [y2 y1 y0]
+    const M=[[s4,s3,s2,y2],[s3,s2,s1,y1],[s2,s1,n,y0]];
+    for(let i=0;i<3;i++){let p=i;for(let r=i+1;r<3;r++)if(Math.abs(M[r][i])>Math.abs(M[p][i]))p=r;[M[i],M[p]]=[M[p],M[i]];
+      const d=M[i][i]||1e-12;for(let r=0;r<3;r++)if(r!==i){const k=M[r][i]/d;for(let c=i;c<4;c++)M[r][c]-=k*M[i][c]}}
+    return{a:M[0][3]/(M[0][0]||1e-12),b:M[1][3]/(M[1][1]||1e-12),c:M[2][3]/(M[2][2]||1e-12),t0};
+  }
+  const ev=(p,t)=>{const x=t-p.t0;return p.a*x*x+p.b*x+p.c};
+  const dv=(p,t)=>2*p.a*(t-p.t0)+p.b;
+  function fitP(pts,deg=2){const ts=pts.map(p=>p[0]);return{px:fit(ts,pts.map(p=>p[1]),1),py:fit(ts,pts.map(p=>p[2]),deg)}}
+  const hyp=Math.hypot;
+
+  // --- candidates from three consecutive grey frames (Uint8Array, w*h)
+  function candidates(g0,g1,g2,w,h){
+    const N=w*h,bin=new Uint8Array(N);
+    for(let i=0;i<N;i++){const a=g1[i],d1=a>g0[i]?a-g0[i]:g0[i]-a,d2=a>g2[i]?a-g2[i]:g2[i]-a;if((d1<d2?d1:d2)>16)bin[i]=1}
+    // connected components, 8-connectivity, union-find
+    const lab=new Int32Array(N),par=[0];let nl=0;
+    const find=x=>{while(par[x]!==x){par[x]=par[par[x]];x=par[x]}return x};
+    for(let y=0;y<h;y++){const row=y*w;for(let x=0;x<w;x++){const i=row+x;if(!bin[i])continue;
+      let l=0;const nb=[];
+      if(x>0&&lab[i-1])nb.push(lab[i-1]);
+      if(y>0){const u=i-w;if(lab[u])nb.push(lab[u]);if(x>0&&lab[u-1])nb.push(lab[u-1]);if(x<w-1&&lab[u+1])nb.push(lab[u+1])}
+      if(!nb.length){nl++;par.push(nl);l=nl}else{l=find(nb[0]);for(let k=1;k<nb.length;k++){const r=find(nb[k]);if(r!==l){if(r<l){par[l]=r;l=r}else par[r]=l}}}
+      lab[i]=l}}
+    const st=new Map();
+    for(let y=0;y<h;y++){const row=y*w;for(let x=0;x<w;x++){const l0=lab[row+x];if(!l0)continue;const l=find(l0);
+      let s=st.get(l);if(!s){s={x0:x,y0:y,x1:x,y1:y,a:0,sx:0,sy:0};st.set(l,s)}
+      if(x<s.x0)s.x0=x;if(x>s.x1)s.x1=x;if(y>s.y1)s.y1=y;s.a++;s.sx+=x;s.sy+=y}}
+    const big=[],out=[];
+    for(const s of st.values())if(s.a>250)big.push([s.x0-4,s.y0-4,s.x1+4,s.y1+4]);
+    for(const s of st.values()){const bw=s.x1-s.x0+1,bh=s.y1-s.y0+1;
+      if(s.a<5||s.a>200||bw>24||bh>24)continue;const r=bw/bh;if(r<=0.33||r>=3||s.a/(bw*bh)<=0.35)continue;
+      const cx=s.sx/s.a,cy=s.sy/s.a,ix=Math.floor(cx),iy=Math.floor(cy);
+      if(big.some(b=>ix>=b[0]&&ix<=b[2]&&iy>=b[1]&&iy<=b[3]))continue;
+      out.push([cx,cy])}
+    return out;
+  }
+  function grey(rgba,w,h,out,tmp){ // grey + 3x3 gaussian
+    const N=w*h;for(let i=0,j=0;i<N;i++,j+=4)tmp[i]=(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29)>>8;
+    const t2=new Uint16Array(N);
+    for(let y=0;y<h;y++){const r=y*w;for(let x=0;x<w;x++){const l=x?tmp[r+x-1]:tmp[r+x],rr=x<w-1?tmp[r+x+1]:tmp[r+x];t2[r+x]=l+2*tmp[r+x]+rr}}
+    for(let y=0;y<h;y++){const r=y*w,u=y?r-w:r,d=y<h-1?r+w:r;for(let x=0;x<w;x++)out[r+x]=(t2[u+x]+2*t2[r+x]+t2[d+x]+8)>>4}
+    return out;
+  }
+
+  // --- tracking
+  function pred(pts,f){const p=fitP(pts,pts.length>=5?2:1);return[ev(p.px,f),ev(p.py,f)]}
+  function extend(C,pts,dir,N){
+    pts=pts.slice();let miss=0,f=dir>0?pts[pts.length-1][0]:pts[0][0];
+    while(miss<=3){f+=dir;if(f<0||f>=N)break;
+      const win=dir>0?pts.slice(-8):pts.slice(0,8);const[ex,ey]=pred(win,f);const tol=5+2.5*miss;
+      let best=null,bd=tol;for(const c of C[f]||[]){const d=hyp(c[0]-ex,c[1]-ey);if(d<bd){bd=d;best=[f,c[0],c[1]]}}
+      if(best){miss=0;dir>0?pts.push(best):pts.unshift(best)}else miss++}
+    return pts;
+  }
+  function median(a){const s=a.slice().sort((x,y)=>x-y);return s[Math.floor(s.length/2)]}
+  function tracks(C){
+    const N=C.length,seeds=[];
+    for(let f=1;f<N-2;f++){const A=C[f]||[],B=C[f+1]||[],D=C[f+2]||[];if(!A.length||!B.length||!D.length)continue;
+      for(const a of A)for(const b of B){const d=hyp(b[0]-a[0],b[1]-a[1]);if(d<3||d>60)continue;
+        const ex=2*b[0]-a[0],ey=2*b[1]-a[1];let bc=null,bd=5;for(const c of D){const e=hyp(c[0]-ex,c[1]-ey);if(e<bd){bd=e;bc=c}}
+        if(bc)seeds.push([[f,a[0],a[1]],[f+1,b[0],b[1]],[f+2,bc[0],bc[1]]])}}
+    const seen=new Set(),res=[];const key=p=>p[0]+','+Math.round(p[1])+','+Math.round(p[2]);
+    for(const s of seeds){if(seen.has(key(s[0])))continue;
+      let t=extend(C,s,1,N);t=extend(C,t,-1,N);
+      while(t.length>=6){const p=fitP(t);let k=0,rm=-1;t.forEach((q,i)=>{const r=hyp(q[1]-ev(p.px,q[0]),q[2]-ev(p.py,q[0]));if(r>rm){rm=r;k=i}});if(rm>3.5)t.splice(k,1);else break}
+      if(t.length<8)continue;
+      const p=fitP(t);let ss=0;for(const q of t)ss+=(q[1]-ev(p.px,q[0]))**2+(q[2]-ev(p.py,q[0]))**2;const rms=Math.sqrt(ss/t.length);
+      const disp=hyp(t[t.length-1][1]-t[0][1],t[t.length-1][2]-t[0][2]);
+      const sps=[];for(let i=1;i<t.length;i++)sps.push(hyp(t[i][1]-t[i-1][1],t[i][2]-t[i-1][2])/(t[i][0]-t[i-1][0]));
+      const ay=2*p.py.a;
+      if(rms>2.2||disp<60||median(sps)<4||!(ay>-0.2&&ay<2.5))continue;
+      for(const q of t)seen.add(key(q));
+      res.push({pts:t,f0:t[0][0],f1:t[t.length-1][0],ay,rms})}
+    res.sort((a,b)=>b.pts.length-a.pts.length);
+    const acc=[];
+    for(const t of res){const fs=new Set(t.pts.map(p=>p[0]));let clash=false;
+      for(const u of acc){const du=new Map(u.pts.map(p=>[p[0],p]));let common=0,close=0;
+        for(const p of t.pts)if(du.has(p[0])){common++;const q=du.get(p[0]);if(hyp(p[1]-q[1],p[2]-q[2])<15)close++}
+        if(common>0.3*fs.size&&(close>0.3*fs.size||common>0.6*fs.size)){clash=true;break}}
+      if(!clash)acc.push(t)}
+    acc.sort((a,b)=>a.f0-b.f0);return acc;
+  }
+  function rankArcs(T,fp){
+    const out=[];
+    for(const s of T){if(!(s.ay>0.3&&s.ay<1.9)||s.pts.length<10)continue;
+      let ymin=1e9;for(const p of s.pts)ymin=Math.min(ymin,p[2]);const rise=s.pts[0][2]-ymin;
+      out.push({s,score:s.pts.length+Math.min(rise,100)/5-Math.abs(s.f0-fp)*0.8})}
+    out.sort((a,b)=>b.score-a.score);return out.map(o=>o.s);
+  }
+  function refine(C,s,tol0=10,coef=0.3,mm=1,vt=0.6){
+    const pts=s.pts.slice().sort((a,b)=>a[0]-b[0]);const core=pts.length>=10?pts.slice(2,-2):pts;
+    const acc=new Map(core.map(p=>[p[0],p]));
+    const vals=()=>[...acc.values()].sort((a,b)=>a[0]-b[0]);
+    for(const dir of[1,-1]){let f=dir>0?Math.max(...acc.keys()):Math.min(...acc.keys()),miss=0;
+      while(miss<=mm){f+=dir;if(f<0||f>=C.length)break;
+        const p=fitP(vals());const ex=ev(p.px,f),ey=ev(p.py,f),vx=p.px.b,vy=dv(p.py,f),sp=hyp(vx,vy),tol=Math.max(tol0,coef*sp);
+        let nb=f-dir;while(!acc.has(nb))nb-=dir;const ref=acc.get(nb);
+        const vpx=p.px.b,vpy=dv(p.py,(f+nb)/2),vpn=hyp(vpx,vpy);
+        let best=null,bd=1e9;
+        for(const c of C[f]||[]){const d=hyp(c[0]-ex,c[1]-ey);if(d>tol)continue;
+          const vox=(c[0]-ref[1])/(f-nb),voy=(c[1]-ref[2])/(f-nb);
+          if(hyp(vox-vpx,voy-vpy)>Math.max(4,vt*vpn))continue;
+          if(d<bd){bd=d;best=[f,c[0],c[1]]}}
+        if(best){acc.set(f,best);miss=0}else miss++}}
+    const v=vals();return{f0:v[0][0],f1:v[v.length-1][0],pts:v};
+  }
+  // full proposal from per-frame candidates
+  function propose(C,priorFrame){
+    const T=tracks(C);const arcs=rankArcs(T,priorFrame==null?C.length/2:priorFrame);
+    const fp=priorFrame==null?C.length/2:priorFrame;
+    const R=arcs.slice(0,8).map(s=>{const r=refine(C,s);let ymin=1e9;for(const p of r.pts)ymin=Math.min(ymin,p[2]);
+      const rise=r.pts[0][2]-ymin;const score=r.pts.length+Math.min(rise,100)/5-Math.abs(r.f0-fp)*0.8;
+      return{f0:r.f0,f1:r.f1,pts:r.pts,fSet:r.f0-1,fAtt:r.f1,score}});
+    R.sort((a,b)=>b.score-a.score);
+    const out=[];for(const r of R)if(!out.some(o=>Math.abs(o.f0-r.f0)<3&&Math.abs(o.f1-r.f1)<3))out.push(r);
+    return{T,arcs:out.slice(0,5)};
+  }
+  return{candidates,grey,tracks,rankArcs,refine,propose,fit,ev};
+})();
+if(typeof module!=='undefined')module.exports=BT;
+
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const v=$('v'),seek=$('seek'),av=$('av'),ov=$('ov');
+const KEY='tempoAlzata.v1',KEYS='tempoAlzata.settings';
+const FPS=[24,25,30,50,60,100,120,240];
+const SPEEDS=[0.1,0.25,0.5,1,2];
+const TIPI=['Palla alta in 4','Super/spinta in 4','Primo tempo','Fast','Secondo tempo','Pipe','Seconda linea in 1','Palla alta in 2','Spinta in 2'];
+let vids=[],cur=-1,fps=25,fpsAuto=true,mSet=null,mAtt=null,loop=false,recs=[],confirmClear=false,showTrack=true,anBusy=false;
+
+try{recs=JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch(e){recs=[]}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(recs))}catch(e){}};
+try{const s=JSON.parse(localStorage.getItem(KEYS)||'{}');if(s.autoOn===false)$('autoOn').checked=false;if(s.goNext===false)$('goNext').checked=false;if(s.prior!=null&&s.prior!=='')$('prior').value=s.prior;if(s.showTrack===false)showTrack=false;if(s.expInfo===false)$('expInfo').checked=false}catch(e){}
+const storeS=()=>{try{localStorage.setItem(KEYS,JSON.stringify({autoOn:$('autoOn').checked,goNext:$('goNext').checked,prior:$('prior').value,showTrack,expInfo:$('expInfo').checked}))}catch(e){}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>{if(t==null||isNaN(t))return'—';const m=Math.floor(t/60),s=t-m*60;return(m?m+':':'')+(m?s.toFixed(3).padStart(6,'0'):s.toFixed(3))};
+const num=x=>x.toFixed(2).replace('.',',');
+const frameOf=t=>Math.floor(t*fps+1e-6);
+const timeOf=f=>(f+0.5)/fps;
+const snapFps=raw=>{const b=FPS.reduce((a,c)=>Math.abs(c-raw)<Math.abs(a-raw)?c:a);return Math.abs(b-raw)/raw<0.06?b:Math.round(raw)};
+const item=()=>vids[cur];
+
+$('tipi').innerHTML=TIPI.map(t=>`<option value="${esc(t)}">`).join('');
+$('speeds').innerHTML=SPEEDS.map((s,i)=>`<button data-s="${s}" title="Tasto ${i+1}">${s}×</button>`).join('');
+const fpsOpts=()=>{$('fps').innerHTML=`<option value="auto">Auto${fpsAuto?' ('+fps+')':''}</option>`+FPS.map(f=>`<option value="${f}">${f}</option>`).join('');$('fps').value=fpsAuto?'auto':String(fps)};
+fpsOpts();
+function setSpeed(s){v.playbackRate=s;for(const b of $('speeds').children)b.classList.toggle('on',+b.dataset.s===s)}
+setSpeed(0.25);
+
+/* ---------- videos ---------- */
+function addFiles(list){
+  const fs=[...list].filter(f=>f.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name));
+  if(!fs.length)return;
+  const first=vids.length;
+  for(const f of fs)vids.push({name:f.name,file:f,url:URL.createObjectURL(f),an:{st:$('autoOn').checked?'wait':'off',pct:0},saved:false});
+  renderVids();open(first);pump();
+}
+function vidLabel(x){
+  const a=x.an;let s='';
+  if(a.st==='wait')s=' · in coda';else if(a.st==='run')s=` · ${Math.round(a.pct*100)}%`;
+  else if(a.st==='ok')s=a.arcs.length?` · ${num((a.arcs[a.ai].fAtt-a.arcs[a.ai].fSet)/a.fps)} s`:' · nessun arco';
+  else if(a.st==='err')s=' · errore';
+  return (x.saved?'✓ ':'')+(s?s.slice(3)+' · ':'')+x.name;
+}
+function renderVids(){
+  $('vids').innerHTML=vids.map((x,i)=>`<button data-i="${i}" class="${i===cur?'cur':''} ${x.saved?'saved':''}" title="${esc(x.name)}">${esc(vidLabel(x))}</button>`).join('');
+}
+function priorTime(){const p=parseFloat($('prior').value);return isNaN(p)?(v.duration||0)/2:p}
+function open(i){
+  if(i<0||i>=vids.length)return;
+  cur=i;mSet=mAtt=null;const x=vids[i];x.touched=false;renderVids();
+  v.src=x.url;$('drop').hidden=true;$('hud').hidden=false;
+  v.onloadedmetadata=()=>{seek.max=v.duration||1;
+    if(x.an.st==='ok'){if(fpsAuto){fps=x.an.fps;fpsOpts()}applyAuto(x.an.ai)}
+    else{const go=Math.max(0,priorTime()-0.4);if(fpsAuto)detectFps(v,go);else v.currentTime=go}
+    ui()};
+  ui();
+}
+function detectFps(el,thenTime){
+  if(!('requestVideoFrameCallback' in HTMLVideoElement.prototype)){if(thenTime!=null)el.currentTime=thenTime;return}
+  const ts=[];const wasMuted=el.muted,rate=el.playbackRate;el.muted=true;el.playbackRate=1;
+  const done=()=>{el.pause();el.muted=wasMuted;el.playbackRate=rate;
+    const d=[];for(let k=1;k<ts.length;k++){const x=ts[k]-ts[k-1];if(x>0)d.push(x)}
+    if(d.length>3){d.sort((a,b)=>a-b);fps=snapFps(1/d[Math.floor(d.length/2)]);fpsOpts()}
+    el.currentTime=thenTime??0;ui()};
+  const cb=(n,m)=>{ts.push(m.mediaTime);if(ts.length<14&&!el.paused&&!el.ended)el.requestVideoFrameCallback(cb);else done()};
+  el.requestVideoFrameCallback(cb);
+  el.play().catch(()=>{el.muted=wasMuted;el.playbackRate=rate;if(thenTime!=null)el.currentTime=thenTime});
+}
+function step(n){if(!v.src)return;v.pause();const f=Math.max(0,frameOf(v.currentTime)+n);v.currentTime=Math.min(timeOf(f),Math.max(0,(v.duration||0)-0.0005))}
+function goFrame(f){if(f==null||!v.src)return;v.pause();v.currentTime=timeOf(f)}
+function playPause(){if(!v.src)return;if(v.paused){if(loop&&mSet!=null&&mAtt!=null)v.currentTime=Math.max(0,timeOf(Math.min(mSet,mAtt))-0.3);v.play()}else v.pause()}
+function mark(which){if(!v.src)return;v.pause();const f=frameOf(v.currentTime);if(which==='s')mSet=f;else mAtt=f;if(item())item().touched=true;ui()}
+
+/* ---------- automatic proposal ---------- */
+function applyAuto(ai){
+  const x=item();if(!x||x.an.st!=='ok'||!x.an.arcs.length)return;
+  x.an.ai=((ai%x.an.arcs.length)+x.an.arcs.length)%x.an.arcs.length;
+  const a=x.an.arcs[x.an.ai];
+  if(fpsAuto&&fps!==x.an.fps){fps=x.an.fps;fpsOpts()}
+  mSet=a.fSet;mAtt=a.fAtt;x.touched=false;goFrame(mSet);renderVids();ui();
+}
+function autoArc(){const x=item();return x&&x.an.st==='ok'&&x.an.arcs.length?x.an.arcs[x.an.ai]:null}
+function origin(){
+  const a=autoArc();if(!a)return{k:'man',t:'Manuale'};
+  if(mSet===a.fSet&&mAtt===a.fAtt)return{k:'auto',t:'Automatico'};
+  return{k:'corr',t:'Corretto'};
+}
+
+/* analysis worker loop (main thread, one video at a time) */
+function pump(){
+  if(anBusy)return;const x=vids.find(y=>y.an.st==='wait');
+  if(!x){$('anTxt').textContent=vids.length?'Analisi completata per tutti i video caricati.':'Ogni video caricato viene analizzato qui sotto, uno alla volta (pochi secondi per clip).';$('anBar').style.width=vids.length?'100%':'0';return}
+  anBusy=true;x.an.st='run';x.an.pct=0;renderVids();
+  $('anTxt').textContent='Analizzo: '+x.name;
+  analyze(x).catch(err=>{console.log(err);x.an.st='err'}).finally(()=>{anBusy=false;renderVids();
+    if(x===item()){if(x.an.st==='ok'&&!x.touched&&mSet==null&&mAtt==null)applyAuto(0);ui()}
+    pump()});
+}
+const cv=document.createElement('canvas');const cx=cv.getContext('2d',{willReadFrequently:true});
+/* shared per-frame processing: grey frames in order -> candidates */
+function makeProc(W,H){
+  const tmp=new Uint8Array(W*H);const ring=[];const seq=[];
+  return{seq,push(src,key){cx.drawImage(src,0,0,W,H);const d=cx.getImageData(0,0,W,H).data;
+    ring.push({key,g:BT.grey(d,W,H,new Uint8Array(W*H),tmp)});
+    if(ring.length===3){seq.push({key:ring[1].key,c:BT.candidates(ring[0].g,ring[1].g,ring[2].g,W,H)});ring.shift()}}};
+}
+function finishAn(x,C,f,vw,W){
+  const pt=parseFloat($('prior').value);
+  const r=BT.propose(C,isNaN(pt)?null:pt*f);
+  x.an={st:'ok',pct:1,fps:f,N:C.length,arcs:r.arcs,ai:0,sc:vw/W};
+}
+const setPct=(x,p)=>{x.an.pct=Math.min(0.99,p);$('anBar').style.width=(x.an.pct*100).toFixed(0)+'%'};
+async function analyze(x){
+  if(window.VideoDecoder&&window.MP4Box&&x.file){
+    try{await analyzeWC(x);x.an.how='wc';return}catch(e){console.log('WebCodecs non disponibile, uso la riproduzione:',e&&e.message)}
+  }
+  await analyzePlay(x,0.5);x.an.how='play';
+}
+/* exact decoding of every frame with WebCodecs + mp4box */
+async function demux(file){
+  const buf=await file.arrayBuffer();buf.fileStart=0;
+  const {track,samples,desc}=await new Promise((res,rej)=>{
+    const mp4=MP4Box.createFile();let track=null;const samples=[];
+    mp4.onError=e=>rej(new Error('mp4 '+e));
+    mp4.onReady=info=>{track=info.videoTracks&&info.videoTracks[0];if(!track)return rej(new Error('no video track'));
+      mp4.setExtractionOptions(track.id,null,{nbSamples:1e9});mp4.start()};
+    mp4.onSamples=(id,u,s)=>{for(const q of s)samples.push(q)};
+    mp4.appendBuffer(buf);mp4.flush();
+    setTimeout(()=>{if(!track)return rej(new Error('not ready'));
+      const trak=mp4.getTrackById(track.id);let desc;
+      for(const e of trak.mdia.minf.stbl.stsd.entries){const b=e.avcC||e.hvcC||e.vpcC||e.av1C;
+        if(b){const ds=new DataStream(undefined,0,DataStream.BIG_ENDIAN);b.write(ds);desc=new Uint8Array(ds.buffer,8);break}}
+      res({track,samples,desc})},0);
+  });
+  return{track,samples,desc};
+}
+
+async function analyzeWC(x){
+  const {track,samples,desc}=await demux(x.file);
+  if(!samples.length)throw new Error('no samples');
+  const cfg={codec:track.codec,codedWidth:track.video.width,codedHeight:track.video.height,description:desc};
+  const sup=await VideoDecoder.isConfigSupported(cfg);if(!sup.supported)throw new Error('codec '+track.codec);
+  const vw=track.video.width,vh=track.video.height,W=Math.min(1280,vw),H=Math.round(vh*W/vw);cv.width=W;cv.height=H;
+  const proc=makeProc(W,H);const cts=[];let err=null,n=0;
+  const dec=new VideoDecoder({output:fr=>{try{proc.push(fr,fr.timestamp);cts.push(fr.timestamp)}finally{fr.close()}n++;setPct(x,n/samples.length)},error:e=>{err=e}});
+  dec.configure(cfg);
+  for(const s of samples){
+    dec.decode(new EncodedVideoChunk({type:s.is_sync?'key':'delta',timestamp:1e6*s.cts/s.timescale,duration:1e6*s.duration/s.timescale,data:s.data}));
+    if(dec.decodeQueueSize>12)await new Promise(r=>setTimeout(r,0));
+    if(err)throw err;
+  }
+  await dec.flush();dec.close();if(err)throw err;
+  if(cts.length<samples.length*0.9)throw new Error('frames '+cts.length+'/'+samples.length);
+  const sorted=cts.slice().sort((a,b)=>a-b);const d=[];for(let k=1;k<sorted.length;k++)d.push(sorted[k]-sorted[k-1]);d.sort((a,b)=>a-b);
+  const f=snapFps(1e6/d[Math.floor(d.length/2)]);
+  const idx=new Map(sorted.map((t,i)=>[t,i]));const C=Array.from({length:sorted.length},()=>[]);
+  for(const s of proc.seq)C[idx.get(s.key)]=s.c;
+  finishAn(x,C,f,vw,W);
+}
+/* fallback: capture frames while playing (may skip frames on slow computers) */
+function analyzePlay(x,rate){
+  return new Promise((resolve,reject)=>{
+    av.style.display='block';av.pause();av.src=x.url;av.onerror=()=>reject(new Error('video'));
+    av.onloadedmetadata=()=>{
+      const vw=av.videoWidth,vh=av.videoHeight;if(!vw)return reject(new Error('dim'));
+      const W=Math.min(1280,vw),H=Math.round(vh*W/vw);cv.width=W;cv.height=H;
+      const proc=makeProc(W,H),mts=[],dur=av.duration;let got=false;
+      const cb=(now,md)=>{got=true;proc.push(av,md.mediaTime);mts.push(md.mediaTime);setPct(x,md.mediaTime/dur);if(!av.ended)av.requestVideoFrameCallback(cb)};
+      av.requestVideoFrameCallback(cb);
+      av.onended=()=>{av.onended=null;setTimeout(()=>{
+        const d=[];for(let k=1;k<mts.length;k++){const q=mts[k]-mts[k-1];if(q>0)d.push(q)}d.sort((a,b)=>a-b);
+        const f=d.length?snapFps(1/d[Math.floor(d.length*0.1)]):(fps||25);const N=Math.max(1,Math.round(dur*f));
+        if(mts.length<0.92*N&&rate>0.15){analyzePlay(x,rate/2).then(resolve,reject);return}
+        const C=Array.from({length:N},()=>[]);for(const s of proc.seq){const n=Math.round(s.key*f);if(n>=0&&n<N)C[n]=s.c}
+        av.style.display='none';finishAn(x,C,f,vw,W);resolve()},30)};
+      av.currentTime=0;av.playbackRate=rate;av.play().catch(reject);
+      setTimeout(()=>{if(!got){av.pause();reject(new Error('no frames'))}},4000);
+    };
+  });
+}
+
+/* ---------- export with stopwatch ---------- */
+let expBusy=false;
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+function drawWatch(g,W,H,n,fs,fa,f,info){
+  const u=Math.min(H/720,W/1280),dt=(fa-fs)/f,t=Math.max(0,Math.min(n-fs,fa-fs))/f,st=n<fs?0:n<fa?1:2;
+  const bw=310*u,bh=(info?152:124)*u,x=W-bw-24*u,y=24*u,px=x+20*u,pw=bw-40*u;
+  g.save();g.textBaseline='alphabetic';
+  g.fillStyle='rgba(7,16,42,.84)';rr(g,x,y,bw,bh,14*u);g.fill();
+  if(st===2){g.lineWidth=4*u;g.strokeStyle='#ffc928';rr(g,x,y,bw,bh,14*u);g.stroke()}
+  g.font=`600 ${20*u}px Barlow, system-ui, sans-serif`;g.fillStyle='#9aa8c6';
+  g.fillText(st===2?'Tempo alzata → attacco':'Tempo alzata',px,y+33*u);
+  const txt=t.toFixed(2).replace('.',',');
+  g.font=`700 ${78*u}px "Barlow Condensed", Barlow, sans-serif`;
+  g.fillStyle=st===0?'rgba(238,242,250,.4)':st===1?'#ffffff':'#ffc928';g.fillText(txt,px,y+102*u);
+  const tw=g.measureText(txt).width;g.font=`600 ${32*u}px Barlow, sans-serif`;g.fillText('s',px+tw+6*u,y+102*u);
+  g.fillStyle='rgba(255,255,255,.16)';g.fillRect(px,y+114*u,pw,5*u);
+  g.fillStyle=st===2?'#ffc928':'#2f8cff';g.fillRect(px,y+114*u,pw*(dt>0?t/dt:0),5*u);
+  if(info){g.font=`500 ${19*u}px Barlow, sans-serif`;g.fillStyle='#eef2fa';let s=info;
+    while(s.length>3&&g.measureText(s).width>pw)s=s.slice(0,-2)+'…';g.fillText(s,px,y+142*u)}
+  const tag=(label,col)=>{g.font=`700 ${22*u}px Barlow, sans-serif`;const w=g.measureText(label).width+28*u,tx=x+bw-w,ty=y+bh+10*u;
+    g.fillStyle=col;rr(g,tx,ty,w,36*u,18*u);g.fill();g.fillStyle='#fff';g.fillText(label,tx+14*u,ty+25*u)};
+  if(n>=fs&&n<fa&&n<fs+Math.round(f*0.6))tag('Alzata','#2f8cff');
+  if(n>=fa&&n<fa+Math.round(f*0.8))tag('Attacco','#ff4d5e');
+  g.restore();
+}
+async function exportClip(file,fs,fa,f,info,onPct){
+  if(!window.VideoEncoder||!window.VideoDecoder||!window.MP4Box||!window.Mp4Muxer)throw new Error('per esportare serve Chrome o Edge aggiornato');
+  const {track,samples,desc}=await demux(file);
+  const W=track.video.width&~1,H=track.video.height&~1;
+  const dcfg={codec:track.codec,codedWidth:track.video.width,codedHeight:track.video.height,description:desc};
+  let ecfg=null;
+  for(const c of['avc1.640028','avc1.4d0028','avc1.42e028','avc1.640033']){
+    const cfg={codec:c,width:W,height:H,bitrate:Math.max(4e6,Math.round(W*H*f*0.2)),framerate:f,avc:{format:'avc'}};
+    try{if((await VideoEncoder.isConfigSupported(cfg)).supported){ecfg=cfg;break}}catch(e){}}
+  if(!ecfg)throw new Error('questo browser non sa creare video MP4: usa Chrome o Edge');
+  const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H,frameRate:f},fastStart:'in-memory'});
+  let err=null,n=0;
+  const enc=new VideoEncoder({output:(ch,meta)=>muxer.addVideoChunk(ch,meta),error:e=>{err=e}});
+  enc.configure(ecfg);
+  const can=document.createElement('canvas');can.width=W;can.height=H;const g=can.getContext('2d');
+  try{await document.fonts.load(`700 80px "Barlow Condensed"`);await document.fonts.load(`600 20px Barlow`)}catch(e){}
+  const dec=new VideoDecoder({output:fr=>{try{g.drawImage(fr,0,0,W,H);drawWatch(g,W,H,n,fs,fa,f,info);
+      const vf=new VideoFrame(can,{timestamp:Math.round(n*1e6/f),duration:Math.round(1e6/f)});
+      enc.encode(vf,{keyFrame:n%Math.round(f*2)===0});vf.close()}catch(e){err=e}finally{fr.close()}
+      n++;if(onPct)onPct(n/samples.length)},error:e=>{err=e}});
+  dec.configure(dcfg);
+  for(const s of samples){
+    dec.decode(new EncodedVideoChunk({type:s.is_sync?'key':'delta',timestamp:1e6*s.cts/s.timescale,duration:1e6*s.duration/s.timescale,data:s.data}));
+    while(dec.decodeQueueSize>4||enc.encodeQueueSize>4){await new Promise(r=>setTimeout(r,0));if(err)throw err}
+    if(err)throw err;
+  }
+  await dec.flush();await enc.flush();dec.close();enc.close();if(err)throw err;
+  muxer.finalize();return new Blob([muxer.target.buffer],{type:'video/mp4'});
+}
+const outName=(name,dt)=>name.replace(/\.[^.]+$/,'')+'_tempo_'+dt.toFixed(2)+'s.mp4';
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},5000)}
+const infoText=(tipo,chi)=>$('expInfo').checked?[tipo,chi].filter(Boolean).join(' · '):'';
+function expStatus(t,p){$('expTxt').hidden=!t;$('expTxt').textContent=t||'';$('expProg').hidden=p==null;if(p!=null)$('expBar').style.width=(p*100).toFixed(0)+'%'}
+async function exportCurrent(){
+  const x=item();if(expBusy||!x)return;
+  if(mSet==null||mAtt==null||mAtt<=mSet){flash('Segna prima alzata e attacco');return}
+  expBusy=true;$('bExp').disabled=$('bExpAll').disabled=true;
+  try{const dt=(mAtt-mSet)/fps;
+    const blob=await exportClip(x.file,mSet,mAtt,fps,infoText($('tipo').value.trim(),$('chi').value.trim()),p=>expStatus('Creo la clip… '+Math.round(p*100)+'%',p));
+    download(blob,outName(x.name,dt));expStatus('Clip esportata: '+outName(x.name,dt),null)}
+  catch(e){expStatus('Esportazione non riuscita: '+(e&&e.message||e),null)}
+  finally{expBusy=false;$('bExp').disabled=$('bExpAll').disabled=false}
+}
+async function exportSaved(){
+  if(expBusy)return;
+  const list=recs.map(r=>({r,x:vids.find(v=>v.name===r.video)})).filter(o=>o.x&&o.r.fAtt>o.r.fSet);
+  const miss=recs.length-list.length;
+  if(!list.length){expStatus(recs.length?'Carica prima i video delle misure salvate (stesso nome file).':'Nessuna misura salvata.',null);return}
+  let dir=null;
+  if(window.showDirectoryPicker){try{dir=await window.showDirectoryPicker({mode:'readwrite'})}catch(e){return}}
+  expBusy=true;$('bExp').disabled=$('bExpAll').disabled=true;let ok=0;const used=new Set();
+  try{for(let i=0;i<list.length;i++){const{r,x}=list[i];
+      const blob=await exportClip(x.file,r.fSet,r.fAtt,r.fps,infoText(r.tipo,r.chi),p=>expStatus(`Clip ${i+1} di ${list.length}… ${Math.round(p*100)}%`,(i+p)/list.length));
+      let name=outName(r.video,r.dt);if(used.has(name))name=name.replace(/\.mp4$/,'_'+(i+1)+'.mp4');used.add(name);
+      if(dir){const fh=await dir.getFileHandle(name,{create:true});const w=await fh.createWritable();await w.write(blob);await w.close()}
+      else{download(blob,name);await new Promise(r=>setTimeout(r,600))}
+      ok++}
+    expStatus(`Esportate ${ok} clip${dir?' nella cartella scelta':''}.`+(miss?` ${miss} misure saltate perché il video non è caricato.`:''),null)}
+  catch(e){expStatus(`Esportazione interrotta dopo ${ok} clip: `+(e&&e.message||e),null)}
+  finally{expBusy=false;$('bExp').disabled=$('bExpAll').disabled=false}
+}
+
+/* ---------- overlay ---------- */
+function drawOv(){
+  const r=ov.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+  const W=Math.round(r.width*dpr),H=Math.round(r.height*dpr);if(ov.width!==W||ov.height!==H){ov.width=W;ov.height=H}
+  const g=ov.getContext('2d');g.clearRect(0,0,W,H);
+  const a=autoArc(),x=item();if(!showTrack||!a||!v.videoWidth)return;
+  const k=Math.min(W/v.videoWidth,H/v.videoHeight),ox=(W-v.videoWidth*k)/2,oy=(H-v.videoHeight*k)/2,s=x.an.sc*k;
+  const P=p=>[ox+p[1]*s,oy+p[2]*s];
+  g.lineWidth=2*dpr;g.strokeStyle='rgba(255,201,40,.75)';g.beginPath();
+  a.pts.forEach((p,i)=>{const[X,Y]=P(p);i?g.lineTo(X,Y):g.moveTo(X,Y)});g.stroke();
+  g.fillStyle='rgba(255,201,40,.95)';for(const p of a.pts){const[X,Y]=P(p);g.beginPath();g.arc(X,Y,2.2*dpr,0,7);g.fill()}
+  const ring=(p,c,rad)=>{const[X,Y]=P(p);g.strokeStyle=c;g.lineWidth=3*dpr;g.beginPath();g.arc(X,Y,rad*dpr,0,7);g.stroke()};
+  ring(a.pts[0],'#2f8cff',9);ring(a.pts[a.pts.length-1],'#ff4d5e',9);
+  const f=frameOf(v.currentTime);const q=a.pts.find(p=>p[0]===f);if(q)ring(q,'#fff',13);
+}
+
+/* ---------- UI ---------- */
+let flT;function flash(t){$('dtf').textContent=t;clearTimeout(flT);flT=setTimeout(ui,1600)}
+function ui(){
+  const t=v.currentTime||0,f=frameOf(t);
+  if(document.activeElement!==seek)seek.value=t;
+  $('hud').textContent=`${fmt(t)} s · fotogramma ${f} · ${fps} fps · ${v.playbackRate}×`;
+  $('bPlay').textContent=v.paused?'▶ Play':'❚❚ Pausa';
+  $('vSet').textContent=mSet==null?'—':`${fmt(mSet/fps)} s · f${mSet}`;
+  $('vAtt').textContent=mAtt==null?'—':`${fmt(mAtt/fps)} s · f${mAtt}`;
+  const x=item(),a=autoArc();
+  if(mSet!=null&&mAtt!=null){const df=mAtt-mSet;$('dt').innerHTML=`${(df/fps).toFixed(3)}<small>s</small>`;
+    let s=`${df} fotogrammi a ${fps} fps · ±${(1000/fps).toFixed(0)} ms`+(df<0?' · attacco prima dell’alzata?':'');
+    if(a&&origin().k==='auto')s+=' · proposta da controllare';
+    $('dtf').textContent=s}
+  else{$('dt').innerHTML='—<small>s</small>';
+    $('dtf').textContent=!x?'Carica un video per iniziare':x.an.st==='run'||x.an.st==='wait'?'Analisi in corso… intanto puoi segnare a mano (A e S)':mSet==null?'Porta il video sul tocco della palleggiatrice e premi A':'Ora porta il video sull’impatto dell’attaccante e premi S'}
+  const o=origin();$('orig').innerHTML=x?`<span class="tag ${o.k==='man'?'man':''}">${o.t}${a?` · arco ${x.an.ai+1}/${x.an.arcs.length}`:''}</span>`:'';
+  $('bAlt').disabled=!(x&&x.an.st==='ok'&&x.an.arcs.length>1);$('bReset').disabled=!a||o.k==='auto';
+  $('bReAn').disabled=!x||x.an.st==='run';
+  if(!expBusy)$('bExp').disabled=!(x&&mSet!=null&&mAtt!=null&&mAtt>mSet);
+  const D=v.duration||0;
+  $('mks').innerHTML=D?[[mSet,'var(--set)'],[mAtt,'var(--att)']].filter(q=>q[0]!=null).map(([fr,c])=>`<span class="mk" style="left:${(timeOf(fr)/D*100).toFixed(3)}%;background:${c}"></span>`).join(''):'';
+  $('bLoop').classList.toggle('on',loop);$('bTrack').classList.toggle('on',showTrack);
+  drawOv();
+}
+function save(){
+  if(mSet==null||mAtt==null||cur<0)return flash('Segna prima entrambi i tocchi');
+  const df=mAtt-mSet,a=autoArc(),o=origin();
+  recs.push({id:Date.now(),video:item().name,fSet:mSet,fAtt:mAtt,fps,tSet:+(mSet/fps).toFixed(4),tAtt:+(mAtt/fps).toFixed(4),dt:+(df/fps).toFixed(4),frames:df,
+    tipo:$('tipo').value.trim(),chi:$('chi').value.trim(),note:$('note').value.trim(),ts:new Date().toISOString(),
+    orig:o.k,autoDt:a?+((a.fAtt-a.fSet)/fps).toFixed(4):null});
+  store();item().saved=true;$('note').value='';renderRecs();
+  if($('goNext').checked&&cur<vids.length-1){open(cur+1)}else{mSet=mAtt=null;renderVids();ui()}
+  flash('Salvata ✓');
+}
+function renderRecs(){
+  $('cnt').textContent=recs.length?`· ${recs.length}`:'';
+  $('empty').style.display=recs.length?'none':'';
+  const on={auto:'Automatico',corr:'Corretto',man:'Manuale'};
+  $('rows').innerHTML=recs.map((r,i)=>`<tr class="rec" data-i="${i}"><td>${i+1}</td><td>${esc(r.video)}</td><td>${esc(r.tipo)}</td><td>${esc(r.chi)}</td><td>${fmt(r.tSet)}</td><td>${fmt(r.tAtt)}</td><td class="n">${r.dt.toFixed(3)} s</td><td>${r.frames} @${r.fps}</td><td>${esc(on[r.orig]||'Manuale')}${r.orig==='corr'&&r.autoDt!=null?` <span class="sub">(auto ${num(r.autoDt)})</span>`:''}</td><td>${esc(r.note)}</td><td><button class="del" data-del="${i}" aria-label="Elimina">✕</button></td></tr>`).join('');
+  const g={};for(const r of recs){const k=r.tipo||'Senza tipo';(g[k]=g[k]||[]).push(r.dt)}
+  const ks=Object.keys(g);
+  if(!ks.length){$('stats').textContent='Nessuna misura salvata.';return}
+  const mx=Math.max(...recs.map(r=>Math.abs(r.dt)))||1;
+  let html=ks.map(k=>{const a=g[k],n=a.length,m=a.reduce((x,y)=>x+y,0)/n,sd=Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/n);
+    return`<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:8px;color:var(--ink)"><b>${esc(k)}</b><span class="num" style="font-size:22px">${m.toFixed(3)} s</span></div><div class="bar2" style="width:${Math.max(4,Math.abs(m)/mx*100).toFixed(1)}%"></div><div style="font-size:13px">n ${n} · min ${Math.min(...a).toFixed(3)} · max ${Math.max(...a).toFixed(3)} · dev.st ${sd.toFixed(3)}</div></div>`}).join('');
+  const withAuto=recs.filter(r=>r.orig==='auto'||r.orig==='corr');
+  if(withAuto.length){const ok=withAuto.filter(r=>r.orig==='auto').length;const errs=withAuto.filter(r=>r.orig==='corr'&&r.autoDt!=null).map(r=>Math.abs(r.dt-r.autoDt));
+    html+=`<div style="margin-top:12px;font-size:14px">Proposte automatiche confermate senza modifiche: <b style="color:var(--ink)">${ok} su ${withAuto.length}</b>${errs.length?` · scarto medio quando corrette: ${(errs.reduce((x,y)=>x+y,0)/errs.length).toFixed(2)} s`:''}</div>`}
+  $('stats').innerHTML=html;
+}
+function csv(){
+  const h=['n','video','tipo','attaccante','t_alzata_s','t_attacco_s','tempo_s','fotogrammi','fps','origine','tempo_auto_s','note'];
+  const q=s=>{s=String(s??'');return/[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const c=x=>x==null?'':x.toFixed(3).replace('.',',');
+  return[h.join(';'),...recs.map((r,i)=>[i+1,r.video,r.tipo,r.chi,c(r.tSet),c(r.tAtt),c(r.dt),r.frames,r.fps,r.orig||'man',c(r.autoDt),r.note].map(q).join(';'))].join('\n');
+}
+
+/* ---------- events ---------- */
+$('file').addEventListener('change',e=>{addFiles(e.target.files);e.target.value=''});
+const stage=$('stage');
+stage.addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
+stage.addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+stage.addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');addFiles(e.dataTransfer.files)});
+$('vids').addEventListener('click',e=>{const b=e.target.closest('button');if(b)open(+b.dataset.i)});
+$('speeds').addEventListener('click',e=>{const b=e.target.closest('button');if(b){setSpeed(+b.dataset.s);ui()}});
+$('fps').addEventListener('change',e=>{if(e.target.value==='auto'){fpsAuto=true;const x=item();if(x&&x.an.st==='ok'){fps=x.an.fps}else if(v.src)detectFps(v,v.currentTime)}else{fpsAuto=false;fps=+e.target.value}fpsOpts();ui()});
+$('bBack').onclick=()=>step(-1);$('bFwd').onclick=()=>step(1);$('bBack10').onclick=()=>step(-10);$('bFwd10').onclick=()=>step(10);
+$('bPlay').onclick=playPause;$('bSet').onclick=()=>mark('s');$('bAtt').onclick=()=>mark('a');$('bSave').onclick=save;
+$('bGoSet').onclick=()=>goFrame(mSet);$('bGoAtt').onclick=()=>goFrame(mAtt);
+$('bAlt').onclick=()=>{const x=item();if(x&&x.an.st==='ok')applyAuto(x.an.ai+1)};
+$('bReset').onclick=()=>{const x=item();if(x&&x.an.st==='ok')applyAuto(x.an.ai)};
+$('bLoop').onclick=()=>{loop=!loop;ui()};
+$('bTrack').onclick=()=>{showTrack=!showTrack;storeS();ui()};
+$('bReAn').onclick=()=>{const x=item();if(!x||x.an.st==='run')return;x.an={st:'wait',pct:0};mSet=mAtt=null;renderVids();ui();pump()};
+$('autoOn').onchange=()=>{storeS();if($('autoOn').checked){for(const x of vids)if(x.an.st==='off')x.an={st:'wait',pct:0};renderVids();pump()}};
+$('goNext').onchange=storeS;$('expInfo').onchange=storeS;$('bExp').onclick=exportCurrent;$('bExpAll').onclick=exportSaved;$('prior').onchange=storeS;
+seek.addEventListener('input',()=>{v.currentTime=+seek.value});
+for(const ev of['timeupdate','seeked','play','pause','ratechange','loadeddata'])v.addEventListener(ev,ui);
+new ResizeObserver(drawOv).observe(stage);
+const tick=()=>{if(!v.paused){if(loop&&mSet!=null&&mAtt!=null&&v.currentTime>timeOf(Math.max(mSet,mAtt))+0.3)v.currentTime=Math.max(0,timeOf(Math.min(mSet,mAtt))-0.3);ui()}requestAnimationFrame(tick)};
+requestAnimationFrame(tick);
+$('rows').addEventListener('click',e=>{
+  const d=e.target.closest('[data-del]');
+  if(d){recs.splice(+d.dataset.del,1);store();renderRecs();return}
+  const tr=e.target.closest('tr.rec');if(!tr)return;const r=recs[+tr.dataset.i];
+  const i=vids.findIndex(x=>x.name===r.video);
+  if(i<0){flash('Carica prima il video “'+r.video+'”');return}
+  if(fps!==r.fps){fpsAuto=false;fps=r.fps;fpsOpts()}
+  const go=()=>{mSet=r.fSet;mAtt=r.fAtt;item().touched=true;goFrame(r.fSet);ui()};
+  if(i!==cur){cur=i;renderVids();v.src=vids[i].url;v.onloadedmetadata=()=>{seek.max=v.duration||1;go()}}else go();
+  window.scrollTo({top:0,behavior:'smooth'});
+});
+$('bCsv').onclick=async()=>{const t=csv(),box=$('csvBox');box.value=t;box.style.display='block';
+  try{await navigator.clipboard.writeText(t);$('bCsv').textContent='Copiato ✓'}catch(e){box.select();$('bCsv').textContent='Seleziona e copia'}
+  setTimeout(()=>$('bCsv').textContent='Copia CSV',1800)};
+$('bClear').onclick=()=>{if(!recs.length)return;if(!confirmClear){confirmClear=true;$('bClear').textContent='Sicuro? Clicca ancora';setTimeout(()=>{confirmClear=false;$('bClear').textContent='Svuota'},2500);return}
+  recs=[];store();renderRecs();confirmClear=false;$('bClear').textContent='Svuota'};
+document.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'&&e.target.type!=='range'&&e.target.type!=='checkbox'||tag==='textarea'||tag==='select'){if(e.key==='Enter'&&tag==='input'){e.preventDefault();e.target.blur();save()}return}
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const k=e.key.toLowerCase();let h=true;
+  if(k===' ')playPause();
+  else if(k==='arrowright')step(e.shiftKey?10:1);
+  else if(k==='arrowleft')step(e.shiftKey?-10:-1);
+  else if(k===','||k==='.')step(k==='.'?1:-1);
+  else if(k==='a')mark('s');else if(k==='s')mark('a');
+  else if(k==='q')goFrame(mSet);else if(k==='w')goFrame(mAtt);
+  else if(k==='g')$('bAlt').click();else if(k==='t')$('bTrack').click();
+  else if(k==='enter')save();else if(k==='l'){loop=!loop;ui()}
+  else if(k==='n')open(cur+1);else if(k==='p')open(cur-1);
+  else if(/^[1-5]$/.test(k)){setSpeed(SPEEDS[+k-1]);ui()}
+  else h=false;
+  if(h)e.preventDefault();
+});
+renderRecs();ui();
+}
+</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+</body>
+</html>
