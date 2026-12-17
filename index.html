@@ -97,6 +97,8 @@ main{max-width:1400px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-temp
     <label style="display:flex;gap:6px;align-items:center">fps <select id="fps"></select></label>
     <button id="bLoop" title="Ripeti il tratto tra i due tocchi">⟲ Loop</button>
     <button id="bTrack" title="Mostra la traiettoria del pallone (T)">◌ Traccia</button>
+    <label class="chk" style="font-size:15px" title="Durante la riproduzione il video si ferma un attimo sul tocco alzata e sul tocco attacco"><input type="checkbox" id="holdOn" checked> Pausa sui tocchi</label>
+    <select id="holdMs" aria-label="Durata della pausa sui tocchi"><option value="500">0,5 s</option><option value="1000" selected>1 s</option><option value="2000">2 s</option></select>
   </div>
   <div class="vcount" id="vcount" hidden></div>
   <div class="vids" id="vids"></div>
@@ -389,8 +391,8 @@ let learnReset=0,vids=[],cur=-1,fps=25,fpsAuto=true,mSet=null,mAtt=null,loop=fal
 
 try{recs=JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch(e){recs=[]}
 const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(recs))}catch(e){}};
-try{const s=JSON.parse(localStorage.getItem(KEYS)||'{}');if(s.autoOn===false)$('autoOn').checked=false;if(s.goNext===false)$('goNext').checked=false;if(s.winLo!=null&&s.winLo!=='')$('winLo').value=s.winLo;if(s.winHi!=null&&s.winHi!=='')$('winHi').value=s.winHi;if(s.learnOn===false)$('learnOn').checked=false;if(s.learnReset)learnReset=s.learnReset;if(s.showTrack===false)showTrack=false;if(s.expInfo===false)$('expInfo').checked=false}catch(e){}
-const storeS=()=>{try{localStorage.setItem(KEYS,JSON.stringify({autoOn:$('autoOn').checked,goNext:$('goNext').checked,winLo:$('winLo').value,winHi:$('winHi').value,learnOn:$('learnOn').checked,learnReset,showTrack,expInfo:$('expInfo').checked}))}catch(e){}};
+try{const s=JSON.parse(localStorage.getItem(KEYS)||'{}');if(s.autoOn===false)$('autoOn').checked=false;if(s.goNext===false)$('goNext').checked=false;if(s.winLo!=null&&s.winLo!=='')$('winLo').value=s.winLo;if(s.winHi!=null&&s.winHi!=='')$('winHi').value=s.winHi;if(s.learnOn===false)$('learnOn').checked=false;if(s.learnReset)learnReset=s.learnReset;if(s.showTrack===false)showTrack=false;if(s.expInfo===false)$('expInfo').checked=false;if(s.holdOn===false)$('holdOn').checked=false;if(s.holdMs)$('holdMs').value=s.holdMs}catch(e){}
+const storeS=()=>{try{localStorage.setItem(KEYS,JSON.stringify({autoOn:$('autoOn').checked,goNext:$('goNext').checked,winLo:$('winLo').value,winHi:$('winHi').value,learnOn:$('learnOn').checked,learnReset,showTrack,expInfo:$('expInfo').checked,holdOn:$('holdOn').checked,holdMs:$('holdMs').value}))}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=t=>{if(t==null||isNaN(t))return'—';const m=Math.floor(t/60),s=t-m*60;return(m?m+':':'')+(m?s.toFixed(3).padStart(6,'0'):s.toFixed(3))};
 const num=x=>x.toFixed(2).replace('.',',');
@@ -492,6 +494,7 @@ function rerankAll(){
   renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(0);else ui();
 }
 function open(i){
+  cancelHold();lastPF=-1;
   if(i<0||i>=vids.length)return;
   cur=i;mSet=mAtt=null;const x=vids[i];x.touched=false;renderVids();
   v.src=x.url;$('drop').hidden=true;$('hud').hidden=false;
@@ -512,10 +515,25 @@ function detectFps(el,thenTime){
   el.requestVideoFrameCallback(cb);
   el.play().catch(()=>{el.muted=wasMuted;el.playbackRate=rate;if(thenTime!=null)el.currentTime=thenTime});
 }
-function step(n){if(!v.src)return;v.pause();const f=Math.max(0,frameOf(v.currentTime)+n);v.currentTime=Math.min(timeOf(f),Math.max(0,(v.duration||0)-0.0005))}
-function goFrame(f){if(f==null||!v.src)return;v.pause();v.currentTime=timeOf(f)}
-function playPause(){if(!v.src)return;if(v.paused){if(loop&&mSet!=null&&mAtt!=null)v.currentTime=Math.max(0,timeOf(Math.min(mSet,mAtt))-0.3);v.play()}else v.pause()}
-function mark(which){if(!v.src)return;v.pause();const f=frameOf(v.currentTime);if(which==='s')mSet=f;else mAtt=f;if(item())item().touched=true;ui()}
+/* short pause on the set/attack frames during playback */
+let hold=null,lastPF=-1;
+function cancelHold(){if(hold){clearTimeout(hold.t);hold=null}}
+function onVF(now,md){
+  const f=Math.floor(md.mediaTime*fps+1e-6);
+  if(!v.paused&&!hold&&$('holdOn').checked){
+    for(const[tg,lab]of[[mSet,'alzata'],[mAtt,'attacco']]){
+      if(tg!=null&&lastPF>=0&&lastPF<tg&&f>=tg){
+        v.pause();v.currentTime=timeOf(tg);lastPF=tg;
+        hold={lab,t:setTimeout(()=>{hold=null;v.play().catch(()=>{})},+$('holdMs').value)};ui();break}}
+  }
+  if(!hold)lastPF=f;
+  v.requestVideoFrameCallback(onVF);
+}
+if('requestVideoFrameCallback' in HTMLVideoElement.prototype)v.requestVideoFrameCallback(onVF);
+function step(n){if(!v.src)return;cancelHold();v.pause();const f=Math.max(0,frameOf(v.currentTime)+n);v.currentTime=Math.min(timeOf(f),Math.max(0,(v.duration||0)-0.0005))}
+function goFrame(f){if(f==null||!v.src)return;cancelHold();v.pause();v.currentTime=timeOf(f)}
+function playPause(){if(!v.src)return;if(hold){cancelHold();ui();return}if(v.paused){if(loop&&mSet!=null&&mAtt!=null)v.currentTime=Math.max(0,timeOf(Math.min(mSet,mAtt))-0.3);v.play()}else v.pause()}
+function mark(which){if(!v.src)return;cancelHold();v.pause();const f=frameOf(v.currentTime);if(which==='s')mSet=f;else mAtt=f;if(item())item().touched=true;ui()}
 
 /* ---------- automatic proposal ---------- */
 function applyAuto(ai){
@@ -756,8 +774,8 @@ let flT;function flash(t){$('dtf').textContent=t;clearTimeout(flT);flT=setTimeou
 function ui(){
   const t=v.currentTime||0,f=frameOf(t);
   if(document.activeElement!==seek)seek.value=t;
-  $('hud').textContent=`${fmt(t)} s · fotogramma ${f} · ${fps} fps · ${v.playbackRate}×`;
-  $('bPlay').textContent=v.paused?'▶ Play':'❚❚ Pausa';
+  $('hud').textContent=`${fmt(t)} s · fotogramma ${f} · ${fps} fps · ${v.playbackRate}×`+(hold?` · ⏸ pausa sul tocco ${hold.lab}`:'');
+  $('bPlay').textContent=v.paused&&!hold?'▶ Play':'❚❚ Pausa';
   $('vSet').textContent=mSet==null?'—':`${fmt(mSet/fps)} s · f${mSet}`;
   $('vAtt').textContent=mAtt==null?'—':`${fmt(mAtt/fps)} s · f${mAtt}`;
   const x=item(),a=autoArc();
@@ -837,7 +855,8 @@ $('bWinUse').onclick=()=>{$('winLo').value=$('bWinUse').dataset.lo;$('winHi').va
 $('learnOn').onchange=()=>{storeS();renderLearn();renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(x.an.ai);else ui()};
 let lrConfirm=false;$('bLearnReset').onclick=()=>{if(!lrConfirm){lrConfirm=true;$('bLearnReset').textContent='Sicuro? Clicca ancora';setTimeout(()=>{lrConfirm=false;$('bLearnReset').textContent="Azzera l'apprendimento"},2500);return}
   lrConfirm=false;learnReset=Date.now();storeS();$('bLearnReset').textContent="Azzera l'apprendimento";renderLearn();renderVids();const x=item();if(x&&x.an.st==='ok'&&!x.touched)applyAuto(x.an.ai);else ui()};
-seek.addEventListener('input',()=>{v.currentTime=+seek.value});
+seek.addEventListener('input',()=>{cancelHold();v.currentTime=+seek.value});
+$('holdOn').onchange=()=>{if(!$('holdOn').checked)cancelHold();storeS()};$('holdMs').onchange=storeS;
 for(const ev of['timeupdate','seeked','play','pause','ratechange','loadeddata'])v.addEventListener(ev,ui);
 new ResizeObserver(drawOv).observe(stage);
 const tick=()=>{if(!v.paused){if(loop&&mSet!=null&&mAtt!=null&&v.currentTime>timeOf(Math.max(mSet,mAtt))+0.3)v.currentTime=Math.max(0,timeOf(Math.min(mSet,mAtt))-0.3);ui()}requestAnimationFrame(tick)};

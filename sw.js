@@ -1,5 +1,5 @@
 // Tempo alzata → attacco: cache dei file dell'app per l'uso offline
-const CACHE = 'tempo-alzata-v6';
+const CACHE = 'tempo-alzata-v7';
 const FILES = ['./', 'index.html', 'mp4box.all.min.js', 'mp4-muxer.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 
 self.addEventListener('install', e => {
